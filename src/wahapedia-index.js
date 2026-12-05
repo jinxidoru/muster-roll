@@ -155,6 +155,7 @@ export function buildWahapediaDB(files) {
   function abilitiesFor(id) {
     const core = [];
     const faction = [];
+    const factionRules = []; // Faction abilities with full text, e.g. Combat Doctrines
     const abilities = [];
     const seen = new Set();
     for (const a of dsAbilities.get(id) || []) {
@@ -170,11 +171,20 @@ export function buildWahapediaDB(files) {
       text = htmlToText(text);
       if (a.parameter && !name.includes(a.parameter)) name = `${name} ${a.parameter}`.trim();
       if (a.type === 'Core') { if (!seen.has('c:' + name)) { seen.add('c:' + name); core.push(name); } }
-      else if (a.type === 'Faction') { if (!seen.has('f:' + name)) { seen.add('f:' + name); faction.push(name); } }
+      else if (a.type === 'Faction') {
+        if (!seen.has('f:' + name)) {
+          seen.add('f:' + name);
+          faction.push(name);
+          // The army rule (e.g. Space Marines' Combat Doctrines) is a Faction-type
+          // datasheet ability. Keep its text so buildArmyFromGw can promote it to
+          // the army-rules section — the renderers only show the name otherwise.
+          factionRules.push({ name, text });
+        }
+      }
       else if (a.type === 'Wargear' || a.type === 'Wargear profile') { /* folded into weapon keywords */ }
       else { if (!seen.has('a:' + name)) { seen.add('a:' + name); abilities.push({ name, text }); } }
     }
-    return { core, faction, abilities };
+    return { core, faction, factionRules, abilities };
   }
 
   function keywordsFor(id) {
@@ -210,7 +220,7 @@ export function buildWahapediaDB(files) {
     if (!ds) return null;
     const id = ds.id;
     const { ranged, melee, fallback } = weaponsFor(id, ref.wargear);
-    const { core, faction, abilities } = abilitiesFor(id);
+    const { core, faction, factionRules, abilities } = abilitiesFor(id);
     const { keywords: kws, factions } = keywordsFor(id);
     const stats = statsFor(id);
     const models = ref.models || inferModelCount(id);
@@ -239,6 +249,9 @@ export function buildWahapediaDB(files) {
       note: '',
       count: ref.count || 1,
     };
+    // Transient: the faction army rule(s) this unit carries (e.g. Combat
+    // Doctrines). buildArmyFromGw aggregates these across the list and drops it.
+    if (factionRules.length) unit._factionRules = factionRules;
     if (fallback) unit.weaponsFallback = true;
     if (ref.enhancement) {
       unit.enhancement = resolveEnhancement(ref.enhancement, ref.detachment)

@@ -250,12 +250,23 @@ export function buildArmyFromGw(parsed, db, opts = {}) {
     units.push(unit);
   }
 
-  // Detachment-scoped extras. The export may combine detachments with " and ".
-  const detNames = splitDetachments(parsed.meta.detachment);
   const stratagems = [];
   const rules = [];
   const seenStrat = new Set();
   const seenRule = new Set();
+
+  // Faction army rule(s) first — e.g. Space Marines' Combat Doctrines. These
+  // ride on the units as Faction-type datasheet abilities (see unitFromRef);
+  // aggregate them across the list, de-duplicated, before the detachment rules.
+  for (const unit of units) {
+    for (const r of unit._factionRules || []) {
+      if (r.name && !seenRule.has(r.name)) { seenRule.add(r.name); rules.push(r); }
+    }
+    delete unit._factionRules;
+  }
+
+  // Detachment-scoped extras. The export may combine detachments with " and ".
+  const detNames = splitDetachments(parsed.meta.detachment);
   for (const d of detNames) {
     const strat = db.stratagemsForDetachment(d);
     const dr = db.detachmentRules(d);
