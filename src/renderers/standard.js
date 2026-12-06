@@ -4,7 +4,7 @@
 import {
   clean, cleanMultiline, formatKeywords, ts, mk, statVal, bool, armyRules,
   splitProfiles, rosterGroups, subsetKeywords, datasheetGroups, resolveAccent,
-  stratagemSteps, stratagemTitle, qrPromo,
+  stratagemSteps, stratagemTitle, qrCode,
 } from './shared.js';
 // The optional "summary cards" final page reuses the Cards renderer's army-
 // summary card, laid out in a self-contained scope (see summaryCardsBlock).
@@ -427,10 +427,11 @@ function render(army, options = {}) {
   // sheet ('top', default), as two tarot-size cards on a final page ('cards'),
   // 'both', or 'none'. (The per-unit datasheets below carry weapons/abilities;
   // the statlines live in this summary.)
-  const unitSummary = ['top', 'cards', 'both', 'none'].includes(options.unitSummary)
+  const unitSummary = ['top', 'one-card', 'two-cards', 'both', 'none'].includes(options.unitSummary)
     ? options.unitSummary : 'top';
   const showTopSummary = unitSummary === 'top' || unitSummary === 'both';
-  const showSummaryCards = unitSummary === 'cards' || unitSummary === 'both';
+  const summaryCardCopies = unitSummary === 'one-card' ? 1
+    : (unitSummary === 'two-cards' || unitSummary === 'both') ? 2 : 0;
   // Where enhancements live: with each unit (inline on its datasheet) when on,
   // else in a separate section grouped with the army & detachment rules (default).
   const enhWithUnit = bool(options.enhancementsWithUnit, true);
@@ -568,15 +569,15 @@ function render(army, options = {}) {
   // place() floats it in the corner, so it fits in the margin space when there's
   // room rather than forcing a page of its own.
   if (opts.promoQr) {
-    doc += `#place(bottom + right, ${qrPromo(15, 'Build your own')})\n`;
+    doc += `#place(bottom + right, ${qrCode(16)})\n`;
   }
 
-  // Optional final page: two tarot-size army-summary cards (one to keep, one for
-  // an opponent), reusing the Cards renderer's summary card in a scoped block.
-  if (showSummaryCards) {
+  // Optional final page: one or two tarot-size army-summary cards (two gives one
+  // to keep and one for an opponent), reusing the Cards renderer's summary card.
+  if (summaryCardCopies > 0) {
     doc += `#pagebreak()\n`;
     doc += summaryCardsBlock(army, 'tarot', accent, {
-      copies: 2, showPoints: bool(options.showPoints, true),
+      copies: summaryCardCopies, showPoints: bool(options.showPoints, true),
     }) + '\n';
   }
 
@@ -602,24 +603,25 @@ export default {
       ],
     },
     {
+      key: 'accent',
+      label: 'Color',
+      type: 'color',
+      default: 'faction',
+      help: 'Color for the title bar and table headers. Default uses the army’s faction/sub-faction color; header text switches to dark automatically on light colors.',
+    },
+    {
       key: 'unitSummary',
       label: 'Unit summary',
       type: 'select',
       default: 'top',
-      help: 'Where the army’s stat overview goes. Top: a table at the top of the sheet (default). Cards: two tarot-size summary cards on a final page (one to keep, one for your opponent). Both: the table and the cards. None: no summary. (The per-unit datasheets always carry weapons and abilities; the statlines live in this summary.)',
+      help: 'Where the army’s stat overview goes. Top: a table at the top of the sheet (default). One Card / Two Cards: that many tarot-size summary cards on a final page (two gives you one to keep and one for your opponent). Both: the top table plus two cards. None: no summary. (The per-unit datasheets always carry weapons and abilities; the statlines live in this summary.)',
       choices: [
         { value: 'top', label: 'Top' },
-        { value: 'cards', label: 'Cards' },
+        { value: 'one-card', label: 'One Card' },
+        { value: 'two-cards', label: 'Two Cards' },
         { value: 'both', label: 'Both' },
         { value: 'none', label: 'None' },
       ],
-    },
-    {
-      key: 'promoQr',
-      label: '“Build your own” QR code',
-      type: 'bool',
-      default: true,
-      help: 'Print a small QR code in the bottom-right corner of the last page, linking to this app so anyone can build their own roster. On by default.',
     },
     {
       key: 'pageNumbers',
@@ -706,11 +708,11 @@ export default {
       help: 'Start a new page at each major boundary: units, then the rules / enhancements / stratagems group, then the keyword glossary. Turn off to let everything flow together and save pages.',
     },
     {
-      key: 'accent',
-      label: 'Color',
-      type: 'color',
-      default: 'faction',
-      help: 'Color for the title bar and table headers. Default uses the army’s faction/sub-faction color; header text switches to dark automatically on light colors.',
+      key: 'promoQr',
+      label: '“Build your own” QR code',
+      type: 'bool',
+      default: true,
+      help: 'Print a small QR code in the bottom-right corner of the last page, linking to this app so anyone can build their own roster. On by default.',
     },
   ],
   render,

@@ -5,7 +5,7 @@
 
 import {
   clean, cleanMultiline, formatKeywords, ts, mk, statVal, armyRules,
-  stratagemSteps, stratagemTitle, qrPromo,
+  stratagemSteps, stratagemTitle, qrCode,
   splitProfiles, rosterGroups, subsetKeywords, datasheetGroups, resolveAccent,
 } from './shared.js';
 
@@ -974,7 +974,7 @@ function summaryCardsLit(army, cw, ch, round = true, opts = {}) {
     // flows inside the clipped card, so it shows when the table leaves room and
     // is simply clipped away when it doesn't — i.e. "only if there's room".
     const promo = (opts.promoQr && ci === chunks.length - 1)
-      ? `\n      block(width: 100%, inset: (x: 2.5mm, bottom: 1.5mm), align(right, ${qrPromo(12, 'Build your own')}))`
+      ? `\n      block(width: 100%, inset: (x: 2.5mm, bottom: 1.5mm), align(right, ${qrCode(16)}))`
       : '';
     return `cardframe(${lw}mm, ${lh}mm, round: ${round}, {
       block(width: 100%, fill: accent, inset: (x: 3mm, y: 1.6mm), {

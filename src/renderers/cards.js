@@ -44,6 +44,13 @@ export default {
       ],
     },
     {
+      key: 'accent',
+      label: 'Color',
+      type: 'color',
+      default: 'faction',
+      help: 'Accent color for titles, stat boxes, and the border. Default uses the army’s faction/sub-faction color; or pick another color.',
+    },
+    {
       // Distinct key (not 'showPoints') so it keeps its own default and doesn't
       // link to Standard's roster Points column.
       key: 'summaryPoints',
@@ -74,13 +81,6 @@ export default {
       help: 'Give the abilities and army-rules text room to breathe: bullet points break onto their own lines and blank lines become paragraph breaks, instead of a dense single-paragraph run. On by default.',
     },
     {
-      key: 'promoQr',
-      label: '“Build your own” QR code',
-      type: 'bool',
-      default: true,
-      help: 'Add a small QR code to the army-summary card (when there’s room), linking to this app so anyone can build their own roster. On by default.',
-    },
-    {
       key: 'showCoreStratagems',
       label: 'Include core stratagems',
       type: 'bool',
@@ -95,11 +95,11 @@ export default {
       help: 'Place the invulnerable-save shield at the bottom of the stat rail. Off = just below the armour save (Sv).',
     },
     {
-      key: 'accent',
-      label: 'Color',
-      type: 'color',
-      default: 'faction',
-      help: 'Accent color for titles, stat boxes, and the border. Default uses the army’s faction/sub-faction color; or pick another color.',
+      key: 'promoQr',
+      label: '“Build your own” QR code',
+      type: 'bool',
+      default: true,
+      help: 'Add a small QR code to the army-summary card (when there’s room), linking to this app so anyone can build their own roster. On by default.',
     },
   ],
 
