@@ -326,6 +326,55 @@ export function statVal(chars, key) {
   return v === '' ? null : v;
 }
 
+// --- "build your own" QR promo ---------------------------------------------
+// Precomputed QR module matrix (29×29, ECC level M) for the app's public URL,
+// https://jinxidoru.github.io/muster-roll/ . Kept as a constant so the renderers
+// stay dependency-free and deterministic; drawn as plain filled boxes below,
+// which renders identically on the CLI Typst and the older browser typst.ts
+// (unlike inline-SVG/image decoding, whose API differs across versions).
+// Regenerate with: node -e '…qrcode.create(url,{errorCorrectionLevel:"M"})…'.
+export const QR_MATRIX = [
+  '11111110100000111000001111111', '10000010010000000001101000001',
+  '10111010011110101110001011101', '10111010101111110011001011101',
+  '10111010100000111010001011101', '10000010100111001111101000001',
+  '11111110101010101010101111111', '00000000100000010100100000000',
+  '10001011101110010111011111001', '00111001010100110110001111111',
+  '11000111010010111010110100001', '01100000100000001100001111011',
+  '11011010001110101100110100010', '01111101100110111110001111111',
+  '10011111010011110100101111101', '11000100111010110111111010011',
+  '10100111011011100101110000010', '10101100101000111110001111011',
+  '00010110100011111010000000101', '00111101100011010111100110011',
+  '11111010111001001110111111001', '00000000111001111111100010001',
+  '11111110111100010011101011101', '10000010001100101110100010011',
+  '10111010110001101101111111001', '10111010010000011110110000001',
+  '10111010010000010111000001111', '10000010000010010111111111011',
+  '11111110101101001100101001010',
+];
+
+// Typst content for the QR alone: a white box (quiet zone) with dark modules at
+// `sideMm` across. Call where content is expected.
+export function qrCode(sideMm) {
+  const rows = '(' + QR_MATRIX.map((r) => '"' + r + '"').join(', ') + ')';
+  return `box(fill: white, inset: ${(sideMm * 0.12).toFixed(2)}mm)[#{
+    let rows = ${rows}
+    let n = rows.len()
+    let m = ${sideMm}mm / n
+    let cells = ()
+    for row in rows { for ch in row.clusters() { cells.push(box(width: m, height: m, fill: if ch == "1" { black } else { white })) } }
+    grid(columns: (m,) * n, rows: (m,) * n, ..cells)
+  }]`;
+}
+
+// A compact "build your own" promo: the QR next to a short caption, in a bordered
+// white card so it reads on any background. Returns Typst content.
+export function qrPromo(sideMm = 16, caption = 'Build your own') {
+  return `box(fill: white, radius: 1.5pt, inset: 3pt, stroke: 0.5pt + luma(205))[
+    #grid(columns: (auto, auto), column-gutter: 5pt, align: horizon,
+      ${qrCode(sideMm)},
+      text(size: 6.5pt, fill: luma(55))[#text(weight: "bold")[${caption}]#linebreak()#text(size: 5.6pt, fill: luma(110))[jinxidoru.github.io/muster-roll]])
+  ]`;
+}
+
 // Normalize an option that may arrive as a real boolean (checkbox) or a
 // "true"/"false" string (persisted/query/CLI) to a boolean with a default.
 export function bool(v, def) {

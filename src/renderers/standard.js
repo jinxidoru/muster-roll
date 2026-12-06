@@ -4,8 +4,11 @@
 import {
   clean, cleanMultiline, formatKeywords, ts, mk, statVal, bool, armyRules,
   splitProfiles, rosterGroups, subsetKeywords, datasheetGroups, resolveAccent,
-  stratagemSteps, stratagemTitle,
+  stratagemSteps, stratagemTitle, qrPromo,
 } from './shared.js';
+// The optional "summary cards" final page reuses the Cards renderer's army-
+// summary card, laid out in a self-contained scope (see summaryCardsBlock).
+import { summaryCardsBlock } from './cards-lib.js';
 
 // Typst preamble (page/style + helper functions). `accent` is the faction color,
 // `paper` a Typst paper name (e.g. "us-letter", "a4").
@@ -166,7 +169,9 @@ function weaponTable(u, opts = {}) {
       ts(c.S || '—'),
       ts(c.AP || '—'),
       ts(c.D || '—'),
-      ts(kw || '—'),
+      // Keywords at 7pt — matching the unit keyword line's size, which is a touch
+      // smaller than the 7.6pt weapon-stat cells.
+      `[#text(size: 7pt)[${mk(kw || '—')}]]`,
     ].join(', ');
   });
   const header = ['', 'Weapon', 'Rng', 'A', 'BS/WS', 'S', 'AP', 'D', 'Keywords']
@@ -407,19 +412,28 @@ function render(army, options = {}) {
   const paper = PAPERS[options.paper] || 'us-letter';
   const opts = {
     weaponHeaders: bool(options.weaponHeaders, true),
-    weaponKeywordsCaps: bool(options.weaponKeywordsCaps, false),
+    weaponKeywordsCaps: bool(options.weaponKeywordsCaps, true),
     coreFactionInAbilities: bool(options.coreFactionInAbilities, true),
     detailsTwoColumn: bool(options.detailsTwoColumn, true),
-    expandedRules: bool(options.expandedRules, false),
-    pageNumbers: bool(options.pageNumbers, false),
+    expandedRules: bool(options.expandedRules, true),
+    pageNumbers: bool(options.pageNumbers, true),
     showStratagems: bool(options.showStratagems, true),
-    showCoreStratagems: bool(options.showCoreStratagems, false),
-    showGlossary: bool(options.showGlossary, false),
-    pageBreaks: bool(options.pageBreaks, false),
+    showCoreStratagems: bool(options.showCoreStratagems, true),
+    showGlossary: bool(options.showGlossary, true),
+    pageBreaks: bool(options.pageBreaks, true),
+    promoQr: bool(options.promoQr, true),
   };
+  // Unit summary placement: the stat overview as the table at the top of the
+  // sheet ('top', default), as two tarot-size cards on a final page ('cards'),
+  // 'both', or 'none'. (The per-unit datasheets below carry weapons/abilities;
+  // the statlines live in this summary.)
+  const unitSummary = ['top', 'cards', 'both', 'none'].includes(options.unitSummary)
+    ? options.unitSummary : 'top';
+  const showTopSummary = unitSummary === 'top' || unitSummary === 'both';
+  const showSummaryCards = unitSummary === 'cards' || unitSummary === 'both';
   // Where enhancements live: with each unit (inline on its datasheet) when on,
   // else in a separate section grouped with the army & detachment rules (default).
-  const enhWithUnit = bool(options.enhancementsWithUnit, false);
+  const enhWithUnit = bool(options.enhancementsWithUnit, true);
   let doc = preamble(accent, paper) + '\n\n';
 
   // Optional centered "current/total" page number in the bottom margin.
@@ -442,7 +456,9 @@ function render(army, options = {}) {
     a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
   );
 
-  doc += rosterTable(units, { showPoints: bool(options.showPoints, true) }) + '\n';
+  if (showTopSummary) {
+    doc += rosterTable(units, { showPoints: bool(options.showPoints, true) }) + '\n';
+  }
   // Datasheets: units differing only by enhancement share one datasheet. Their
   // enhancements are listed inline here only when "with unit" is on; otherwise
   // they're grouped into the rules section below.
@@ -548,6 +564,22 @@ function render(army, options = {}) {
     }
   }
 
+  // "Build your own" QR pinned to the bottom-right of the last content page.
+  // place() floats it in the corner, so it fits in the margin space when there's
+  // room rather than forcing a page of its own.
+  if (opts.promoQr) {
+    doc += `#place(bottom + right, ${qrPromo(15, 'Build your own')})\n`;
+  }
+
+  // Optional final page: two tarot-size army-summary cards (one to keep, one for
+  // an opponent), reusing the Cards renderer's summary card in a scoped block.
+  if (showSummaryCards) {
+    doc += `#pagebreak()\n`;
+    doc += summaryCardsBlock(army, 'tarot', accent, {
+      copies: 2, showPoints: bool(options.showPoints, true),
+    }) + '\n';
+  }
+
   return doc;
 }
 
@@ -570,10 +602,30 @@ export default {
       ],
     },
     {
+      key: 'unitSummary',
+      label: 'Unit summary',
+      type: 'select',
+      default: 'top',
+      help: 'Where the army’s stat overview goes. Top: a table at the top of the sheet (default). Cards: two tarot-size summary cards on a final page (one to keep, one for your opponent). Both: the table and the cards. None: no summary. (The per-unit datasheets always carry weapons and abilities; the statlines live in this summary.)',
+      choices: [
+        { value: 'top', label: 'Top' },
+        { value: 'cards', label: 'Cards' },
+        { value: 'both', label: 'Both' },
+        { value: 'none', label: 'None' },
+      ],
+    },
+    {
+      key: 'promoQr',
+      label: '“Build your own” QR code',
+      type: 'bool',
+      default: true,
+      help: 'Print a small QR code in the bottom-right corner of the last page, linking to this app so anyone can build their own roster. On by default.',
+    },
+    {
       key: 'pageNumbers',
       label: 'Page numbers',
       type: 'bool',
-      default: false,
+      default: true,
       help: 'Show a page number (e.g. “1/3”) centered at the bottom of every page.',
     },
     {
@@ -594,7 +646,7 @@ export default {
       key: 'weaponKeywordsCaps',
       label: 'Weapon keywords in caps',
       type: 'bool',
-      default: false,
+      default: true,
       help: 'Render every weapon keyword in ALL CAPS (e.g. “ASSAULT, RAPID FIRE 1”) instead of Title Case. Matches the look of the official datasheets.',
     },
     {
@@ -615,15 +667,15 @@ export default {
       key: 'expandedRules',
       label: 'Expanded ability layout',
       type: 'bool',
-      default: false,
-      help: 'Give unit abilities and the Army & Detachment Rules room to breathe: bullet points break onto their own lines and blank lines become paragraph breaks, instead of the default dense single-paragraph run. Off by default.',
+      default: true,
+      help: 'Give unit abilities and the Army & Detachment Rules room to breathe: bullet points break onto their own lines and blank lines become paragraph breaks. Turn off for the dense single-paragraph run.',
     },
     {
       key: 'enhancementsWithUnit',
       label: 'Enhancements with unit',
       type: 'bool',
-      default: false,
-      help: 'On: show each enhancement inline on its unit’s datasheet. Off (default): list them in a separate section grouped with the army & detachment rules, each clearly marked “Enhancement — …”.',
+      default: true,
+      help: 'On (default): show each enhancement inline on its unit’s datasheet. Off: list them in a separate section grouped with the army & detachment rules, each clearly marked “Enhancement — …”.',
     },
     {
       key: 'showStratagems',
@@ -636,22 +688,22 @@ export default {
       key: 'showCoreStratagems',
       label: 'Include core stratagems',
       type: 'bool',
-      default: false,
-      help: 'Add the universal Core stratagems (Command Re-roll, Go to Ground, Tank Shock, Grenade, …) as their own section at the end of the sheet. Off by default.',
+      default: true,
+      help: 'Add the universal Core stratagems (Command Re-roll, Counter-offensive, Epic Challenge, Fire Overwatch, …) as their own section at the end of the sheet.',
     },
     {
       key: 'showGlossary',
       label: 'Include keyword glossary',
       type: 'bool',
-      default: false,
+      default: true,
       help: 'Append a section defining every referenced weapon/core keyword the data includes rules text for (keywords it doesn’t define, e.g. Lethal Hits, are only counted in a footnote).',
     },
     {
       key: 'pageBreaks',
       label: 'Page breaks between sections',
       type: 'bool',
-      default: false,
-      help: 'Start a new page at each major boundary: units, then the rules / enhancements / stratagems group, then the keyword glossary. Off by default so everything flows together to save pages.',
+      default: true,
+      help: 'Start a new page at each major boundary: units, then the rules / enhancements / stratagems group, then the keyword glossary. Turn off to let everything flow together and save pages.',
     },
     {
       key: 'accent',

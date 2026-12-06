@@ -4,10 +4,40 @@
 // style variants. Pure/browser-safe — everything returns Typst source strings.
 
 import {
-  clean, formatKeywords, ts, mk, statVal, armyRules,
-  stratagemSteps, stratagemTitle,
+  clean, cleanMultiline, formatKeywords, ts, mk, statVal, armyRules,
+  stratagemSteps, stratagemTitle, qrPromo,
   splitProfiles, rosterGroups, subsetKeywords, datasheetGroups, resolveAccent,
 } from './shared.js';
+
+// Expanded ability/rule body (the "Expanded ability layout" option): bullet runs
+// become a tight list, blank lines become paragraph breaks — instead of flat
+// text. Returns a Typst CONTENT block (`[ … ]`) for use as an `abil(name, body)`
+// argument; the empty string "" when there's no text (so abil's `!= ""` check
+// still suppresses the dash). Mirrors Standard's richText, tuned tighter.
+function richCardText(raw) {
+  const text = cleanMultiline(raw);
+  if (!text) return ts('');
+  const blocks = [];
+  let para = [];
+  let bullets = [];
+  const flushPara = () => { if (para.length) { blocks.push(para.map((l) => mk(l)).join('#linebreak()')); para = []; } };
+  const flushBullets = () => {
+    if (!bullets.length) return;
+    const lis = bullets.map((b) => `[${mk(b)}]`).join(',\n  ');
+    blocks.push(`#list(marker: text(fill: accent)[•], indent: 1pt, body-indent: 3pt, spacing: 2.4pt,\n  ${lis})`);
+    bullets = [];
+  };
+  for (const ln of text.split('\n')) {
+    const t = ln.trim();
+    if (!t) { flushPara(); flushBullets(); continue; }
+    const m = /^•\s*(.*)$/.exec(t);
+    if (m) { flushPara(); bullets.push(m[1]); }
+    else { flushBullets(); para.push(t); }
+  }
+  flushPara();
+  flushBullets();
+  return `[${blocks.join('\n\n')}]`;
+}
 
 // Re-exported so cards.js (which imports renderer helpers from here) gets it too.
 export { resolveAccent };
@@ -414,11 +444,14 @@ const fmtKw = (kw, mode) => {
 const weaponBlock = (w, fn, kwMode) =>
   `${fn}(${ts(w.kind)}, ${ts(w.name)}, ${ts(w.range)}, ${ts(w.a)}, ${ts(w.skill)}, ${ts(w.s)}, ${ts(w.ap)}, ${ts(w.d)}, ${ts(fmtKw(w.kw, kwMode))})`;
 
-function abilityBlocks(view) {
+function abilityBlocks(view, expanded = false) {
   const out = [];
   if (view.core.length) out.push(`abil(${ts('Core')}, ${ts(view.core.join(', '))})`);
   if (view.faction.length) out.push(`abil(${ts('Faction')}, ${ts(view.faction.join(', '))})`);
-  for (const a of view.abilities) out.push(`abil(${ts(a.name)}, ${ts(clean(a.text))})`);
+  for (const a of view.abilities) {
+    const body = expanded ? richCardText(a.text) : ts(clean(a.text));
+    out.push(`abil(${ts(a.name)}, ${body})`);
+  }
   return out;
 }
 
@@ -438,7 +471,12 @@ function enhancementBlocks(view) {
 function rulesDict(army, opts = {}) {
   const rules = armyRules(army);
   const enhancements = opts.enhancements ? (army.enhancements || []) : [];
-  const blocks = rules.map((r) => `abil(${ts(r.name)}, ${ts(clean(r.text || '') || '(see rulebook)')})`);
+  const blocks = rules.map((r) => {
+    const body = opts.expanded
+      ? (r.text ? richCardText(r.text) : ts('(see rulebook)'))
+      : ts(clean(r.text || '') || '(see rulebook)');
+    return `abil(${ts(r.name)}, ${body})`;
+  });
   if (enhancements.length) {
     if (blocks.length) blocks.push('hardline');
     blocks.push(`seclabel(${ts('Enhancements')})`);
@@ -459,10 +497,10 @@ export function rulesCardHasContent(army, withEnhancements) {
 // Shared flowing-block list: weapons (via `fn`), then abilities, then a labelled
 // Enhancements section (separate from abilities). `headings` toggles the
 // WEAPONS / ABILITIES section labels (off for now — the no-headings look).
-function bodyBlocks(view, fn = 'wrow', kwMode = 'caps', headings = false) {
+function bodyBlocks(view, fn = 'wrow', kwMode = 'caps', headings = false, expanded = false) {
   const blocks = [];
   const wb = view.weapons.map((wp) => weaponBlock(wp, fn, kwMode));
-  const ab = abilityBlocks(view);
+  const ab = abilityBlocks(view, expanded);
   const eb = enhancementBlocks(view);
   if (wb.length) { if (headings) blocks.push(`seclabel(${ts('Weapons')})`); blocks.push(...wb); }
   if (wb.length && (ab.length || eb.length)) blocks.push('hardline'); // rule below the weapon list
@@ -693,9 +731,9 @@ ${renderUnitCards(view, styleId, w, h)}
 const PAPER_MM = { 'us-letter': [215.9, 279.4], a4: [210, 297] };
 
 // A Typst dict describing one unit for makecards().
-function unitDict(view) {
+function unitDict(view, expanded = false) {
   const rail = `(${view.stats.map(([l, v]) => `(${ts(l)}, ${ts(v)})`).join(', ')})`;
-  return `(title: ${ts(view.title)}, keywords: ${ts(view.keywords)}, rail: ${rail}, invuln: ${view.invuln ? ts(view.invuln) : 'none'}, blocks: ${bodyBlocks(view, 'wrowtag', 'caps')})`;
+  return `(title: ${ts(view.title)}, keywords: ${ts(view.keywords)}, rail: ${rail}, invuln: ${view.invuln ? ts(view.invuln) : 'none'}, blocks: ${bodyBlocks(view, 'wrowtag', 'caps', false, expanded)})`;
 }
 
 // One unit's cards, stacked on an auto-height page — for the per-card preview
@@ -706,7 +744,7 @@ export function previewUnitDoc(view, sizeKey, accentHex, opts = {}) {
   return `${preamble(accentHex, 'Anton')}
 #set page(width: ${w + 8}mm, height: auto, margin: 4mm)
 #context {
-  stack(dir: ttb, spacing: 4mm, ..makecards(${unitDict(view)}, ${w}mm, ${h}mm, round: true, invBottom: ${inv}))
+  stack(dir: ttb, spacing: 4mm, ..makecards(${unitDict(view, !!opts.expanded)}, ${w}mm, ${h}mm, round: true, invBottom: ${inv}))
 }
 `;
 }
@@ -718,7 +756,7 @@ export function rulesCardDoc(army, sizeKey, accentHex, opts = {}) {
   return `${preamble(accentHex, 'Anton')}
 #set page(width: ${w + 8}mm, height: auto, margin: 4mm)
 #context {
-  stack(dir: ttb, spacing: 4mm, ..makerulescards(${rulesDict(army, { enhancements: !!opts.withEnh })}, ${w}mm, ${h}mm, round: true))
+  stack(dir: ttb, spacing: 4mm, ..makerulescards(${rulesDict(army, { enhancements: !!opts.withEnh, expanded: !!opts.expanded })}, ${w}mm, ${h}mm, round: true))
 }
 `;
 }
@@ -754,7 +792,7 @@ export function imposeDoc(views, sizeKey, paperKey, accentHex, opts = {}) {
   const [pw, ph] = PAPER_MM[paperKey] || PAPER_MM['us-letter'];
   // arrayLit so a single selected unit is still a 1-tuple `(dict,)`, not a bare
   // dict (which `for u in …` would iterate field-wise).
-  const units = arrayLit(views.map(unitDict));
+  const units = arrayLit(views.map((v) => unitDict(v, !!opts.expanded)));
   const inv = opts.invBottom ? 'true' : 'false';
   // Army-summary card copies (0/1/2). The summary is DESIGNED landscape (wide
   // table); in the PDF it's rotated 90° into a portrait cell so the physical
@@ -762,14 +800,14 @@ export function imposeDoc(views, sizeKey, paperKey, accentHex, opts = {}) {
   // in a fixed cw×ch box (no reflow — the most compatible form).
   const copies = Math.max(0, Math.min(2, opts.summaryCopies || 0));
   const summaryLit = (opts.army && copies > 0)
-    ? summaryCardsLit(opts.army, w, h, false, { showPoints: opts.showPoints }) // landscape, square corners
+    ? summaryCardsLit(opts.army, w, h, false, { showPoints: opts.showPoints, promoQr: opts.promoQr }) // landscape, square corners
     : '()';
   // Whole-army rules card(s) — portrait like the unit cards, so they tile
   // directly (no rotation). Included when requested and there's content.
   const includeRules = opts.includeRules && opts.army &&
     rulesCardHasContent(opts.army, !!opts.rulesEnhancements);
   const rulesLit = includeRules
-    ? `makerulescards(${rulesDict(opts.army, { enhancements: !!opts.rulesEnhancements })}, cw, ch, round: false)`
+    ? `makerulescards(${rulesDict(opts.army, { enhancements: !!opts.rulesEnhancements, expanded: !!opts.expanded })}, cw, ch, round: false)`
     : '()';
   // Stratagem card groups (detachment, core) — portrait, tile like the unit
   // cards, placed AFTER the units. Each group is its own set of cards; groups
@@ -930,15 +968,55 @@ function summaryCardsLit(army, cw, ch, round = true, opts = {}) {
   const lw = ch, lh = cw;
   const model = summaryModel(army, opts, SUMMARY_SIZE.landscape);
   const perCard = Math.max(4, Math.floor((lh - 20) / 3.4));
-  const cards = chunkRows(model.rows, perCard).map((chunk) => `cardframe(${lw}mm, ${lh}mm, round: ${round}, {
+  const chunks = chunkRows(model.rows, perCard);
+  const cards = chunks.map((chunk, ci) => {
+    // "Build your own" QR on the LAST summary card only, after the table. It
+    // flows inside the clipped card, so it shows when the table leaves room and
+    // is simply clipped away when it doesn't — i.e. "only if there's room".
+    const promo = (opts.promoQr && ci === chunks.length - 1)
+      ? `\n      block(width: 100%, inset: (x: 2.5mm, bottom: 1.5mm), align(right, ${qrPromo(12, 'Build your own')}))`
+      : '';
+    return `cardframe(${lw}mm, ${lh}mm, round: ${round}, {
       block(width: 100%, fill: accent, inset: (x: 3mm, y: 1.6mm), {
         text(font: titlefont, fill: onaccent, weight: 700, size: 13pt, ${ts(army.meta.name)})
         linebreak()
         text(fill: onaccent, size: 6pt, ${ts(model.meta)})
       })
-      block(width: 100%, inset: (x: 2.5mm, top: 1.5mm, bottom: 2mm), ${summaryTableExpr(model, chunk)})
-    })`);
+      block(width: 100%, inset: (x: 2.5mm, top: 1.5mm, bottom: 2mm), ${summaryTableExpr(model, chunk)})${promo}
+    })`;
+  });
   return `(${cards.join(',\n    ')}${cards.length === 1 ? ',' : ''})`;
+}
+
+// A self-contained Typst block that lays out the army-summary card(s) at the
+// given card size, `copies` times, stacked and centered on the page. It defines
+// ONLY the primitives the summary card needs, inside a local `#{ … }` scope, so
+// it can be dropped into another renderer's document (e.g. the Sheets renderer's
+// optional "summary cards" page) without its #let names colliding with that
+// document's own preamble. Cards use square corners (for cutting).
+export function summaryCardsBlock(army, sizeKey, accentHex, opts = {}) {
+  const { w, h } = CARD_SIZES[sizeKey] || CARD_SIZES.standard;
+  const copies = Math.max(1, Math.min(2, opts.copies || 1));
+  const cardsLit = summaryCardsLit(army, w, h, false, { showPoints: !!opts.showPoints });
+  return `#{
+  let accent = rgb("${accentHex}")
+  let ink = rgb("#1a1a1a")
+  let cardbleed = 1.25mm
+  let titlefont = "Anton"
+  let onaccent = {
+    let c = accent.components()
+    let lum = 0.299 * (c.at(0) / 100%) + 0.587 * (c.at(1) / 100%) + 0.114 * (c.at(2) / 100%)
+    if lum > 0.62 { rgb("#1a1a1a") } else { white }
+  }
+  let cardframe(cw, ch, body, round: true) = box(width: cw, height: ch,
+    radius: (if round { 2mm } else { 0mm }), fill: accent, clip: true, inset: cardbleed,
+    box(width: 100%, height: 100%, radius: 0mm, clip: true, fill: white, stroke: none, body))
+  set text(font: ("Arimo", "Helvetica Neue", "Arial"), fill: ink, size: 7.4pt)
+  let cards = (${cardsLit})
+  let out = ()
+  for _c in range(${copies}) { out = out + cards }
+  align(center, stack(dir: ttb, spacing: 4mm, ..out))
+}`;
 }
 
 // Standalone preview doc for the army-summary card(s), stacked (landscape).

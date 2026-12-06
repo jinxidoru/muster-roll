@@ -49,35 +49,49 @@ export default {
       key: 'summaryPoints',
       label: 'Points on summary card',
       type: 'bool',
-      default: false,
+      default: true,
       help: 'Show a Pts column on the army-summary card. Turn on to include each unit’s points cost.',
     },
     {
       key: 'opponentCopy',
       label: 'Summary card for opponent',
       type: 'bool',
-      default: false,
+      default: true,
       help: 'When the army-summary card is included, print a second copy — meant to hand to your opponent so they can see your army at a glance.',
     },
     {
       key: 'enhancementsWithUnit',
       label: 'Enhancements with unit',
       type: 'bool',
-      default: false,
-      help: 'On: show each enhancement on its unit’s card. Off (default): list them on the army rules card instead, under a clearly labelled “Enhancements” section.',
+      default: true,
+      help: 'On (default): show each enhancement on its unit’s card. Off: list them on the army rules card instead, under a clearly labelled “Enhancements” section.',
+    },
+    {
+      key: 'expandedRules',
+      label: 'Expanded ability layout',
+      type: 'bool',
+      default: true,
+      help: 'Give the abilities and army-rules text room to breathe: bullet points break onto their own lines and blank lines become paragraph breaks, instead of a dense single-paragraph run. On by default.',
+    },
+    {
+      key: 'promoQr',
+      label: '“Build your own” QR code',
+      type: 'bool',
+      default: true,
+      help: 'Add a small QR code to the army-summary card (when there’s room), linking to this app so anyone can build their own roster. On by default.',
     },
     {
       key: 'showCoreStratagems',
       label: 'Include core stratagems',
       type: 'bool',
-      default: false,
-      help: 'Add the universal Core stratagems (Command Re-roll, Go to Ground, Tank Shock, Grenade, …) to the stratagems card(s), alongside the detachment stratagems.',
+      default: true,
+      help: 'Add the universal Core stratagems (Command Re-roll, Counter-offensive, Epic Challenge, Fire Overwatch, …) to the stratagems card(s), alongside the detachment stratagems.',
     },
     {
       key: 'invAtBottom',
       label: 'Inv Sv at bottom',
       type: 'bool',
-      default: false,
+      default: true,
       help: 'Place the invulnerable-save shield at the bottom of the stat rail. Off = just below the armour save (Sv).',
     },
     {
@@ -101,14 +115,14 @@ export default {
       name: 'Army summary',
       wide: true, // landscape card — the preview gives it a wider cell
       doc: summaryCardDoc(army, options.cardSize, resolveAccent(options, army),
-        { showPoints: !!options.summaryPoints }),
+        { showPoints: !!options.summaryPoints, promoQr: bool(options.promoQr, true) }),
     }];
     if (rulesCardShown(army, options)) {
       cards.push({
         key: 'rules',
         name: 'Army rules',
         doc: rulesCardDoc(army, options.cardSize, resolveAccent(options, army),
-          { withEnh: enhOnRulesCard(options) }),
+          { withEnh: enhOnRulesCard(options), expanded: bool(options.expandedRules, true) }),
       });
     }
     // Stratagem cards go at the END of the collection (atEnd), and the
@@ -140,7 +154,7 @@ export default {
     const view = groupView(g);
     if (enhOnRulesCard(options)) view.enhancements = [];
     return previewUnitDoc(view, options.cardSize, resolveAccent(options, army),
-      { invBottom: !!options.invAtBottom });
+      { invBottom: !!options.invAtBottom, expanded: bool(options.expandedRules, true) });
   },
 
   // The imposed PDF of the selected card groups (defaults to all if unspecified).
@@ -185,6 +199,8 @@ export default {
       stratagemGroups,
       showPoints: !!options.summaryPoints,
       invBottom: !!options.invAtBottom,
+      expanded: bool(options.expandedRules, true),
+      promoQr: bool(options.promoQr, true),
     });
   },
 };
