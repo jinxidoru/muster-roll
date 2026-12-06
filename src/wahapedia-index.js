@@ -297,14 +297,18 @@ export function buildWahapediaDB(files) {
   }
 
   // The universal Core stratagems (available to every army regardless of
-  // detachment): Command Re-roll, Go to Ground, Tank Shock, Grenade, etc. These
-  // carry a `type` of the form "Core – <subcategory> Stratagem" (en-dash). The
-  // bare "Core Stratagem" type is the separate Combat Patrol game mode — excluded.
+  // detachment): Command Re-roll, Counter-offensive, Epic Challenge, Crushing
+  // Impact, New Orders, etc. In the 11e data these carry the `type` "Core
+  // Stratagem" (or "Core Stratagem – <subcategory>", e.g. New Orders).
+  // NOTE: the export ALSO still ships the superseded 10e set under the type
+  // "Core – <subcategory> Stratagem" (Grenade, Go to Ground, Tank Shock, …). We
+  // match only "Core Stratagem…" so the current-edition set wins — otherwise the
+  // sheet shows last edition's core stratagems.
   function coreStratagems() {
     const seen = new Set();
     const out = [];
     for (const s of stratagems) {
-      if (!/^core\s*[–-]/i.test(s.type || '')) continue;
+      if (!/^core stratagem\b/i.test(s.type || '')) continue;
       const k = normName(s.name);
       if (seen.has(k)) continue;
       seen.add(k);
