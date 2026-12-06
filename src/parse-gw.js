@@ -43,6 +43,20 @@ const SECTION_HEADERS = new Set([
 // limit) apart from the roster-name line (the current army total).
 const BATTLE_SIZES = ['Combat Patrol', 'Incursion', 'Strike Force', 'Onslaught'];
 
+// Wahapedia represents every Space Marine chapter under the one SM faction and
+// folds each chapter's bonus keyword onto the shared datasheets — a generic
+// Terminator Squad lists DEATHWING, a jump-pack unit lists RAVENWING, etc. Those
+// keywords belong only to that chapter's army, so on any other chapter they're
+// spurious (e.g. DEATHWING on an Imperial Fists list). Map chapter -> the bonus
+// keyword(s) it's entitled to; strip any such keyword the army isn't. Names are
+// compared via normalizeFaction() (lower-case, punctuation-stripped).
+const CHAPTER_KEYWORDS = {
+  'dark angels': ['deathwing', 'ravenwing'],
+  'blood angels': ['death company'],
+  'space wolves': ['wulfen'],
+};
+const ALL_CHAPTER_KEYWORDS = new Set(Object.values(CHAPTER_KEYWORDS).flat());
+
 // A "<text> (<number> Points)" line → { name, points }, else null.
 function pointsLine(line) {
   const m = line.match(/^(.*?)\s*\(([\d,]+)\s*Points?\)\s*$/i);
@@ -222,6 +236,10 @@ export function buildArmyFromGw(parsed, db, opts = {}) {
   const warnings = [...(parsed.warnings || [])];
   const factionId = db.factionIdByName.get(normalizeFaction(parsed.meta.faction)) || null;
 
+  // Chapter bonus keywords this army is entitled to keep (see CHAPTER_KEYWORDS).
+  const chapter = normalizeFaction(parsed.meta.subfaction || parsed.meta.faction);
+  const entitledKeywords = new Set(CHAPTER_KEYWORDS[chapter] || []);
+
   const units = [];
   const usedEnhancements = [];
   for (const ref of parsed.units) {
@@ -238,6 +256,13 @@ export function buildArmyFromGw(parsed, db, opts = {}) {
       warnings.push(`No datasheet match for "${ref.name}" — listed without characteristics.`);
       units.push(stubUnit(ref));
       continue;
+    }
+    // Drop other chapters' bonus keywords (DEATHWING on a non-Dark-Angels army, …).
+    if (unit.keywords && unit.keywords.length) {
+      unit.keywords = unit.keywords.filter((k) => {
+        const n = normalizeFaction(k);
+        return !ALL_CHAPTER_KEYWORDS.has(n) || entitledKeywords.has(n);
+      });
     }
     unit.warlord = ref.warlord;
     if (ref.attachedAs) unit.note = ref.attachedAs;
