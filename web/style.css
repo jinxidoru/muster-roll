@@ -26,10 +26,10 @@ a { color: var(--accent); }
 }
 .topbar a { color: #fff; }
 .brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; }
-/* The pennant hangs from the very top of the bar: its box is the full bar height
-   and the artwork is pinned to the top (object-position), so there's no dark gap
-   above it. */
-.brand-logo { width: 46px; height: 60px; display: block; object-fit: contain; object-position: top; }
+/* The pennant hangs from the very top of the bar: an inline SVG whose flag edge
+   is at the top of its viewBox, pinned to the top (preserveAspectRatio yMin), in
+   a box the full height of the bar — so the red is flush with the top edge. */
+.brand-logo { width: 42px; height: 60px; display: block; align-self: flex-start; }
 .brand h1 { margin: 0; font-size: 22px; letter-spacing: .3px; }
 .brand:hover h1 { text-decoration: underline; }
 

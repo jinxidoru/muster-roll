@@ -12,7 +12,13 @@
 <body>
   <header class="topbar">
     <a href="#/" class="brand" title="Muster Roll — home">
-      <img class="brand-logo" src="assets/favicon.svg" alt="" aria-hidden="true" />
+      <!-- Pennant drawn flush to the top of its viewBox (no top padding) and
+           pinned to the top (preserveAspectRatio yMin), so the banner hangs from
+           the very top edge of the bar. -->
+      <svg class="brand-logo" viewBox="0 0 22 28" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
+        <path d="M0 0 H22 V23 L11 17 L0 23 Z" fill="#c8102e" />
+        <circle cx="11" cy="10" r="4" fill="#ffffff" />
+      </svg>
       <h1>Muster Roll</h1>
     </a>
     <div id="auth" class="auth" hidden>
