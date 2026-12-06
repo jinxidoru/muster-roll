@@ -454,10 +454,12 @@ function regenerate() {
   else renderSingle(token);
 }
 
-// Single-document preview (Standard): one SVG filling the viewer.
+// Single-document preview (Standard): one SVG filling the viewer. The previous
+// SVG stays in place until the new one is ready, then it's swapped in one shot
+// (the `cards` class is cleared at swap time too, so switching from the card
+// grid doesn't jump the layout before the new SVG arrives).
 function renderSingle(token) {
   els.selectAll.hidden = true;
-  els.viewer.classList.remove('cards');
   let mainContent;
   try { mainContent = currentRenderer.render(army, currentOptions); }
   catch (err) { setStatus(`Render error: ${err.message || err}`, true); return; }
@@ -465,6 +467,7 @@ function renderSingle(token) {
   const y = els.viewer.scrollTop;
   renderSvg(mainContent).then((svg) => {
     if (token !== previewToken) return;
+    els.viewer.classList.remove('cards');
     els.viewer.innerHTML = svg;
     markPageBreaks();
     els.viewer.scrollTop = y;
@@ -475,27 +478,38 @@ function renderSingle(token) {
 }
 
 // Per-card preview (Cards): a grid of individual cards, each with a checkbox.
-// Unchecked cards are excluded from the PDF.
+// Unchecked cards are excluded from the PDF. Double-buffered: the whole grid is
+// built and all its card SVGs rendered in a DETACHED container, then swapped
+// into the live viewer in one shot — so the previous preview stays put until the
+// new one is fully ready (no clear-then-repopulate flicker or pop-in).
 function renderCards(token) {
   const units = currentRenderer.unitList(army);
   els.selectAll.hidden = false;
   syncSelectAllLabel();
-  els.viewer.classList.add('cards');
-  els.viewer.innerHTML = '';
   els.download.hidden = false;
   els.print.hidden = false;
   setStatus('');
   const aux = auxCards();
+  const buf = document.createElement('div');
+  const tasks = [];
   // Top aux cards (army summary, army rules), then the unit cards, then any
   // trailing aux cards (stratagems) at the END of the collection.
-  for (const c of aux) if (!c.atEnd) appendAuxCard(c, token);
-  for (const u of units) appendUnitCard(u, token);
-  for (const c of aux) if (c.atEnd) appendAuxCard(c, token);
+  for (const c of aux) if (!c.atEnd) tasks.push(appendAuxCard(buf, c, token));
+  for (const u of units) tasks.push(appendUnitCard(buf, u, token));
+  for (const c of aux) if (c.atEnd) tasks.push(appendAuxCard(buf, c, token));
+  const y = els.viewer.scrollTop;
+  Promise.allSettled(tasks).then(() => {
+    if (token !== previewToken) return; // a newer render superseded this one
+    els.viewer.classList.add('cards');
+    els.viewer.replaceChildren(...buf.childNodes);
+    els.viewer.scrollTop = y;
+  });
 }
 
-// A selectable preview cell for an aux card (summary / rules / stratagems).
-function appendAuxCard({ key, name, doc, wide }, token) {
-  if (!doc) return;
+// A selectable preview cell for an aux card (summary / rules / stratagems),
+// appended to `parent`. Returns a promise that settles when its SVG is rendered.
+function appendAuxCard(parent, { key, name, doc, wide }, token) {
+  if (!doc) return Promise.resolve();
   const item = document.createElement('div');
   item.className = wide ? 'card-item summary' : 'card-item'; // .summary = wider landscape cell
   const label = document.createElement('label');
@@ -513,20 +527,21 @@ function appendAuxCard({ key, name, doc, wide }, token) {
   out.textContent = '…';
   item.append(label, out);
   item.classList.toggle('unchecked', !cb.checked);
-  els.viewer.appendChild(item);
+  parent.appendChild(item);
   cb.addEventListener('change', () => {
     if (cb.checked) auxDeselected.delete(key); else auxDeselected.add(key);
     item.classList.toggle('unchecked', !cb.checked);
     syncSelectAllLabel();
     invalidatePdf();
   });
-  renderSvg(doc)
-    .then((svg) => { if (token === previewToken) out.innerHTML = svg; })
+  return renderSvg(doc)
+    .then((svg) => { out.innerHTML = svg; })
     .catch((err) => { out.innerHTML = `<pre class="err">${err.message || err}</pre>`; });
 }
 
-// A selectable preview cell for one unit (datasheet group).
-function appendUnitCard({ index, name }, token) {
+// A selectable preview cell for one unit (datasheet group), appended to
+// `parent`. Returns a promise that settles when its SVG is rendered.
+function appendUnitCard(parent, { index, name }, token) {
   const item = document.createElement('div');
   item.className = 'card-item';
   const label = document.createElement('label');
@@ -544,15 +559,15 @@ function appendUnitCard({ index, name }, token) {
   out.textContent = '…';
   item.append(label, out);
   item.classList.toggle('unchecked', !cb.checked);
-  els.viewer.appendChild(item);
+  parent.appendChild(item);
   cb.addEventListener('change', () => {
     if (cb.checked) cardSelection.add(index); else cardSelection.delete(index);
     item.classList.toggle('unchecked', !cb.checked);
     syncSelectAllLabel();
     invalidatePdf();
   });
-  renderSvg(currentRenderer.previewUnit(army, index, currentOptions))
-    .then((svg) => { if (token === previewToken) out.innerHTML = svg; })
+  return renderSvg(currentRenderer.previewUnit(army, index, currentOptions))
+    .then((svg) => { out.innerHTML = svg; })
     .catch((err) => { out.innerHTML = `<pre class="err">${err.message || err}</pre>`; });
 }
 
