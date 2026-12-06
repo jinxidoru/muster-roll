@@ -50,10 +50,32 @@ export function makeFirestoreStore(uid) {
     const { sourceJson, ...rest } = d.data();
     return { ...rest, id: d.id, source: sourceJson ? JSON.parse(sourceJson) : rest.source };
   };
+
+  // Local metadata cache for the list, so the manager can paint instantly on a
+  // warm start instead of waiting on a Firestore round-trip, then reconcile with
+  // the server. Only the fields the manager card shows are cached (never the
+  // export `source`), keyed by uid so it survives reloads and separates users.
+  const CACHE_KEY = `muster-roll/armies-cache/${uid}`;
+  const META_FIELDS = ['id', 'name', 'format', 'faction', 'detachment', 'points', 'unitCount', 'createdAt', 'updatedAt'];
+  const metaOf = (rec) => { const m = {}; for (const k of META_FIELDS) m[k] = rec[k]; return m; };
+  const byUpdatedDesc = (a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '');
+  const readCache = () => { try { return JSON.parse(localStorage.getItem(CACHE_KEY)) || null; } catch { return null; } };
+  const writeCache = (list) => { try { localStorage.setItem(CACHE_KEY, JSON.stringify(list.map(metaOf).sort(byUpdatedDesc))); } catch { /* quota/ignore */ } };
+  const patchCache = (rec) => {
+    const list = (readCache() || []).filter((a) => a.id !== rec.id);
+    list.push(metaOf(rec));
+    writeCache(list);
+  };
+  const dropFromCache = (id) => writeCache((readCache() || []).filter((a) => a.id !== id));
+
   return {
+    // Cached list metadata for an instant first paint (null if nothing cached).
+    cachedList() { return readCache(); },
     async list() {
       const snap = await getDocs(query(col(), orderBy('updatedAt', 'desc')));
-      return snap.docs.map(fromDoc);
+      const list = snap.docs.map(fromDoc);
+      writeCache(list);
+      return list;
     },
     async get(id) {
       const d = await getDoc(ref(id));
@@ -66,9 +88,10 @@ export function makeFirestoreStore(uid) {
       rec.updatedAt = now;
       const { source, ...meta } = rec;
       await setDoc(ref(rec.id), { ...meta, sourceJson: JSON.stringify(source) });
+      patchCache(rec); // keep the instant-paint cache in step with writes
       return rec;
     },
-    async remove(id) { await deleteDoc(ref(id)); },
+    async remove(id) { await deleteDoc(ref(id)); dropFromCache(id); },
     async rename(id, name) {
       const rec = await this.get(id);
       if (!rec) return null;

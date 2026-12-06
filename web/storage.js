@@ -85,6 +85,9 @@ export function setActiveStore(store) { active = store || localArmyStore; }
 
 export const armyStore = {
   list: () => active.list(),
+  // Synchronous cached list metadata for an instant first paint, or null when
+  // the active backend has no cache (the local IndexedDB store is already fast).
+  cachedList: () => (active.cachedList ? active.cachedList() : null),
   get: (id) => active.get(id),
   put: (record) => active.put(record),
   remove: (id) => active.remove(id),

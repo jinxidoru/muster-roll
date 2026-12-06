@@ -91,9 +91,23 @@ export function showListLoading() {
   els.deleteAll.hidden = true;
 }
 
-// Called by the router each time the manager view is shown.
+// Called by the router each time the manager view is shown. Paints the cached
+// list (if the backend has one — the cloud store caches metadata locally) for an
+// instant first render, then reconciles with the authoritative store. The
+// render is skipped when the data is unchanged, so the reconcile is flicker-free.
+let lastRenderedSig = null;
 export async function refreshList() {
+  const cached = armyStore.cachedList();
+  if (cached && cached.length) renderArmies(cached);
   const armies = await armyStore.list();
+  renderArmies(armies);
+}
+
+function renderArmies(armies) {
+  const sig = JSON.stringify(armies.map((a) =>
+    [a.id, a.updatedAt, a.name, a.faction, a.detachment, a.points, a.unitCount, a.format]));
+  if (sig === lastRenderedSig) { els.listLoading.hidden = true; els.list.hidden = false; return; } // unchanged — no rebuild
+  lastRenderedSig = sig;
   els.listLoading.hidden = true;
   els.list.hidden = false;
   els.list.innerHTML = '';
