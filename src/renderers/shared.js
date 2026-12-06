@@ -264,6 +264,24 @@ export function clean(s) {
     .replace(/([+-]\d+) ([A-Za-z])(?![A-Za-z])/g, '$1 $2');
 }
 
+// Like clean(), but PRESERVES line structure: newlines survive (horizontal
+// whitespace is still collapsed, blank-line runs capped at one). For the
+// expanded-layout option, where bullet lines and paragraph breaks need to stay
+// on their own lines instead of being flattened into one paragraph.
+export function cleanMultiline(s) {
+  return String(s ?? '')
+    .replace(/ /g, ' ')          // nbsp -> normal space
+    .replace(/[\^*~]/g, '')
+    .replace(/[^\S\n]+/g, ' ')        // collapse spaces/tabs, but keep newlines
+    .replace(/ *\n */g, '\n')         // trim spaces hugging a newline
+    .replace(/\n{3,}/g, '\n\n')       // cap blank-line runs at one
+    .trim()
+    .replace(/^["'“”‘’]+/, '')
+    .replace(/["'“”‘’]+$/, '')
+    // Keep a stat modifier glued to its single-letter characteristic (see clean()).
+    .replace(/([+-]\d+) ([A-Za-z])(?![A-Za-z])/g, '$1 $2');
+}
+
 // De-shout ALL-CAPS words (2+ letters) to Title Case; leave already-cased words
 // and tokens like "D6" untouched (some catalogues author keywords in caps).
 export function deShout(s) {

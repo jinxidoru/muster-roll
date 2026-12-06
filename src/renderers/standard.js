@@ -2,7 +2,7 @@
 // render(army, options) -> Typst source string. Pure/browser-safe.
 
 import {
-  clean, formatKeywords, ts, mk, statVal, bool, armyRules,
+  clean, cleanMultiline, formatKeywords, ts, mk, statVal, bool, armyRules,
   splitProfiles, rosterGroups, subsetKeywords, datasheetGroups, resolveAccent,
   stratagemSteps, stratagemTitle,
 } from './shared.js';
@@ -225,9 +225,50 @@ function abilityItem(a) {
   return t ? `${name} — ${mk(t)}` : name;
 }
 
+// Expanded body text (the "Expanded ability layout" option): structure the rule
+// text instead of flattening it — runs of "• " lines become a tight bulleted
+// list; blank lines become paragraph breaks; other line breaks are kept. Returns
+// Typst markup content for use inside a `[ … ]` block (uses the preamble's
+// `accent` for the bullet glyph). Empty string when there's no text.
+function richText(raw) {
+  const text = cleanMultiline(raw);
+  if (!text) return '';
+  const blocks = [];
+  let para = [];
+  let bullets = [];
+  const flushPara = () => {
+    if (para.length) { blocks.push(para.map((l) => mk(l)).join('#linebreak()')); para = []; }
+  };
+  const flushBullets = () => {
+    if (!bullets.length) return;
+    const lis = bullets.map((b) => `[${mk(b)}]`).join(',\n  ');
+    blocks.push(`#list(marker: text(fill: accent)[•], indent: 1pt, body-indent: 4pt, spacing: 3pt,\n  ${lis})`);
+    bullets = [];
+  };
+  for (const ln of text.split('\n')) {
+    const t = ln.trim();
+    if (!t) { flushPara(); flushBullets(); continue; }
+    const m = /^•\s*(.*)$/.exec(t);
+    if (m) { flushPara(); bullets.push(m[1]); }
+    else { flushBullets(); para.push(t); }
+  }
+  flushPara();
+  flushBullets();
+  // Blank line between blocks → a Typst paragraph break (the extra breathing room).
+  return blocks.join('\n\n');
+}
+
+// An ability as an expanded block: bold name, then its structured body.
+function abilityItemExpanded(a) {
+  const body = richText(a.text);
+  const name = `#text(weight: "bold")[${mk(a.name)}]`;
+  return body ? `${name} — ${body}` : name;
+}
+
 function unitDetail(u, opts = {}) {
   const parts = [];
   const twoCol = opts.detailsTwoColumn === true;
+  const expanded = opts.expandedRules === true;
 
   // Title meta: model count and keywords (UPPERCASE); points/unit-count omitted.
   const meta = [];
@@ -261,14 +302,17 @@ function unitDetail(u, opts = {}) {
   const cfItems = inAbilities
     ? cf.map(({ label, vals }) => `#text(weight: "bold")[${label}] — ${mk(vals.join(', '))}`)
     : [];
-  const abilItems = u.abilities.map(abilityItem);
+  const mkAbility = expanded ? abilityItemExpanded : abilityItem;
+  const abilItems = u.abilities.map(mkAbility);
   // Transport capacity is a non-statline profile (dropped from the stat table by
   // splitProfiles); surface it here as a "Transport" ability instead.
   const cap = (u.stats || []).find((s) => s.chars && s.chars.Capacity);
-  if (cap) abilItems.push(abilityItem({ name: 'Transport', text: cap.chars.Capacity }));
-  if (twoCol) {
-    // Two-column: Core + Faction share one line; each ability then gets its own
-    // paragraph so the columns break cleanly between items.
+  if (cap) abilItems.push(mkAbility({ name: 'Transport', text: cap.chars.Capacity }));
+  if (twoCol || expanded) {
+    // Two-column (or expanded): Core + Faction share one line; each ability then
+    // gets its own paragraph — so the columns break cleanly between items, and
+    // so an expanded ability's bullets/paragraphs aren't run together by the
+    // pipe separators the single-column layout uses.
     if (cfItems.length) below.push(`#text(size: 6.9pt)[${cfItems.join(ABIL_SEP)}]`);
     for (const it of abilItems) below.push(`#text(size: 6.9pt)[${it}]`);
   } else {
@@ -366,6 +410,7 @@ function render(army, options = {}) {
     weaponKeywordsCaps: bool(options.weaponKeywordsCaps, false),
     coreFactionInAbilities: bool(options.coreFactionInAbilities, true),
     detailsTwoColumn: bool(options.detailsTwoColumn, true),
+    expandedRules: bool(options.expandedRules, false),
     pageNumbers: bool(options.pageNumbers, false),
     showStratagems: bool(options.showStratagems, true),
     showCoreStratagems: bool(options.showCoreStratagems, false),
@@ -419,11 +464,19 @@ function render(army, options = {}) {
   // Shared army/detachment rules (names + any text), de-duplicated.
   if (rules.length) {
     doc += `#section("Army & Detachment Rules")\n`;
+    const noText = (r) =>
+      `#text(size: 7pt)[#text(weight: "bold")[${mk(r.name)}] #text(fill: luma(150))[(see rulebook)]]`;
     const items = rules.map((r) => {
+      if (opts.expandedRules) {
+        const body = richText(r.text);
+        return body
+          ? `#text(size: 7pt)[#text(weight: "bold")[${mk(r.name)} — ] ${body}]`
+          : noText(r);
+      }
       const t = clean(r.text);
       return t
         ? `#text(size: 7pt)[#text(weight: "bold")[${mk(r.name)} — ] ${mk(t)}]`
-        : `#text(size: 7pt)[#text(weight: "bold")[${mk(r.name)}] #text(fill: luma(150))[(see rulebook)]]`;
+        : noText(r);
     });
     doc += sectionList(items, opts.detailsTwoColumn);
   }
@@ -557,6 +610,13 @@ export default {
       type: 'bool',
       default: true,
       help: 'Lay out running text in two balanced columns: the details below each unit’s weapon table (core/faction, abilities, enhancements) and the Army & Detachment Rules, Enhancements, and Keyword Glossary sections. Each ability becomes its own line so the columns break cleanly between them. On by default; turn off for a single-column layout.',
+    },
+    {
+      key: 'expandedRules',
+      label: 'Expanded ability layout',
+      type: 'bool',
+      default: false,
+      help: 'Give unit abilities and the Army & Detachment Rules room to breathe: bullet points break onto their own lines and blank lines become paragraph breaks, instead of the default dense single-paragraph run. Off by default.',
     },
     {
       key: 'enhancementsWithUnit',

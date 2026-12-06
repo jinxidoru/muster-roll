@@ -82,6 +82,10 @@ function splitRow(rec) {
 export function htmlToText(s) {
   return String(s ?? '')
     .replace(/<br\s*\/?>/gi, '\n')
+    // Headings (e.g. <h4>ASSAULT DOCTRINE</h4>) have no newline of their own, so
+    // without this the heading runs straight into the following sentence
+    // ("ASSAULT DOCTRINEWhen this unit…"). Break on both ends.
+    .replace(/<\/?h[1-6][^>]*>/gi, '\n')
     .replace(/<\/(p|div|li|tr)>/gi, '\n')
     .replace(/<li[^>]*>/gi, '• ')
     .replace(/<[^>]+>/g, '')
