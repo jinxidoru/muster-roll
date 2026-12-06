@@ -100,6 +100,11 @@ function showManager() {
 async function openArmy(id) {
   views.manager.hidden = true;
   views.preview.hidden = false;
+  // Show the spinner immediately: the steps below (auth settling, a Firestore
+  // record fetch, maybe a datasheet-data load) are async, and without this the
+  // preview view would sit blank — just the "← All armies" crumb — until one of
+  // them resolves, which reads as a broken/empty screen.
+  showLoading('Loading…');
 
   await authReady; // ensure the right backend (local vs cloud) is active first
   const record = await armyStore.get(id);
