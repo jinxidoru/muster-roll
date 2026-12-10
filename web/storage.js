@@ -83,6 +83,36 @@ export const localArmyStore = {
 let active = localArmyStore;
 export function setActiveStore(store) { active = store || localArmyStore; }
 
+// --- instant-paint cache (shared with the cloud backend) --------------------
+// The Firestore store mirrors each user's list metadata into localStorage so the
+// manager can paint before the lazily-loaded Firebase SDK is even downloaded.
+// These helpers live here — eagerly imported — so main.js can read that cache at
+// startup WITHOUT pulling in firebase.js (whose CDN download is the slow part).
+export const armiesCacheKey = (uid) => `muster-roll/armies-cache/${uid}`;
+const LAST_UID_KEY = 'muster-roll/last-uid';
+
+// The uid of the last signed-in user (persisted across reloads), or null. Lets
+// startup tell "signed out" (use the fast local store now) from "signed in,
+// cloud list on the way" (paint the cache, then reconcile) before auth settles.
+export function lastKnownUid() { try { return localStorage.getItem(LAST_UID_KEY); } catch { return null; } }
+export function rememberUid(uid) { try { localStorage.setItem(LAST_UID_KEY, uid); } catch { /* ignore */ } }
+export function forgetUid() { try { localStorage.removeItem(LAST_UID_KEY); } catch { /* ignore */ } }
+
+// The last signed-in user's cached list metadata, read synchronously (an empty
+// array if they have none; null if never signed in or nothing cached yet). The
+// cloud backend stores the cache as { rev, list }; a legacy bare array is still
+// honoured so an older cache paints too.
+export function cachedCloudList() {
+  try {
+    const uid = lastKnownUid();
+    if (!uid) return null;
+    const raw = JSON.parse(localStorage.getItem(armiesCacheKey(uid)));
+    if (Array.isArray(raw)) return raw;
+    if (raw && Array.isArray(raw.list)) return raw.list;
+    return null;
+  } catch { return null; }
+}
+
 export const armyStore = {
   list: () => active.list(),
   // Synchronous cached list metadata for an instant first paint, or null when

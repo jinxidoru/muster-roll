@@ -16,8 +16,9 @@ let els = null;
 function cache() {
   els = {
     drop: $('drop'), file: $('file'), pick: $('pick'), uploadStatus: $('upload-status'),
-    pasteText: $('paste-text'), pasteAdd: $('paste-add'),
-    list: $('army-list'), empty: $('army-empty'), deleteAll: $('delete-all'),
+    pasteBox: $('paste-box'), pasteToggle: $('paste-toggle'),
+    pasteText: $('paste-text'), pasteAdd: $('paste-add'), pasteCancel: $('paste-cancel'),
+    list: $('army-list'), empty: $('army-empty'),
     armiesHeading: $('armies-heading'), listLoading: $('army-loading'),
     waStatus: $('wahapedia-status'), waSync: $('wahapedia-sync'), waUnload: $('wahapedia-unload'),
     migrate: $('migrate-banner'), migrateText: $('migrate-text'),
@@ -44,11 +45,14 @@ export function initManager() {
     if (f) addFile(f);
   });
 
-  // Paste the export text directly as an alternative to a file.
+  // Paste the export text directly as an alternative to a file. The box is
+  // revealed by the "Paste a list" button and tucked away again after use.
+  els.pasteToggle.addEventListener('click', () => togglePaste());
+  els.pasteCancel.addEventListener('click', () => togglePaste(false));
   els.pasteAdd.addEventListener('click', async () => {
     const text = els.pasteText.value;
     if (!text.trim()) { setUpload('Paste an export first.', true); return; }
-    if (await addText(text, '')) els.pasteText.value = '';
+    if (await addText(text, '')) { els.pasteText.value = ''; togglePaste(false); }
   });
 
   // --- Wahapedia controls -------------------------------------------------
@@ -62,23 +66,6 @@ export function initManager() {
     await refreshWahapedia();
   });
   refreshWahapedia();
-
-  // Delete-all: a press-and-hold button whose fill grows while held and only
-  // fires once fully filled (releasing early cancels). No accidental wipes.
-  const cancelHold = () => els.deleteAll.classList.remove('holding');
-  els.deleteAll.addEventListener('pointerdown', (e) => { e.preventDefault(); els.deleteAll.classList.add('holding'); });
-  els.deleteAll.addEventListener('pointerup', cancelHold);
-  els.deleteAll.addEventListener('pointerleave', cancelHold);
-  els.deleteAll.addEventListener('pointercancel', cancelHold);
-  els.deleteAll.addEventListener('transitionend', async (e) => {
-    if (e.propertyName !== 'width' || !els.deleteAll.classList.contains('holding')) return;
-    els.deleteAll.classList.remove('holding');
-    const armies = await armyStore.list();
-    els.list.innerHTML = ''; // optimistic: clear now, delete in the background
-    syncEmptyState();
-    await Promise.all(armies.map((a) => armyStore.remove(a.id).catch(() => {})));
-    await refreshList();
-  });
 }
 
 // Show just a spinner in the list panel (used on first load while auth/cloud
@@ -88,8 +75,13 @@ export function showListLoading() {
   els.list.hidden = true;
   els.empty.hidden = true;
   els.armiesHeading.hidden = true;
-  els.deleteAll.hidden = true;
 }
+
+// Paint a known list immediately (used at startup with the on-device cache of
+// the last signed-in user's armies, before the Firebase SDK has even loaded).
+// Shares renderArmies' signature check, so the later authoritative reconcile is
+// flicker-free when nothing changed.
+export function showCachedArmies(list) { renderArmies(list); }
 
 // Called by the router each time the manager view is shown. Paints the cached
 // list (if the backend has one — the cloud store caches metadata locally) for an
@@ -113,8 +105,15 @@ function renderArmies(armies) {
   els.list.innerHTML = '';
   els.empty.hidden = armies.length > 0;
   els.armiesHeading.hidden = armies.length === 0;
-  els.deleteAll.hidden = armies.length === 0;
   for (const a of armies) els.list.appendChild(armyCard(a));
+}
+
+// Show/hide the paste area. With no argument it flips the current state;
+// opening it moves focus into the textarea.
+function togglePaste(show = els.pasteBox.hidden) {
+  els.pasteBox.hidden = !show;
+  els.pasteToggle.classList.toggle('active', show);
+  if (show) els.pasteText.focus();
 }
 
 // --- uploading --------------------------------------------------------------
@@ -241,13 +240,12 @@ function deleteHoldBtn(a) {
   return b;
 }
 
-// Toggle the heading / welcome / delete-all based on how many cards are shown
+// Toggle the heading / welcome based on how many cards are shown
 // (used for instant updates without re-querying the store).
 function syncEmptyState() {
   const n = els.list.querySelectorAll('.army-card').length;
   els.empty.hidden = n > 0;
   els.armiesHeading.hidden = n === 0;
-  els.deleteAll.hidden = n === 0;
 }
 
 // --- sign-in migration offer ------------------------------------------------

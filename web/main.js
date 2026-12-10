@@ -4,9 +4,9 @@
 // first preview (see web/app.js).
 
 import { onRoute, parseRoute } from './router.js';
-import { initManager, refreshList, showMigration, hideMigration, showListLoading } from './manager.js';
+import { initManager, refreshList, showMigration, hideMigration, showListLoading, showCachedArmies } from './manager.js';
 import { showArmy } from './app.js';
-import { armyStore, localArmyStore, setActiveStore } from './storage.js';
+import { armyStore, localArmyStore, setActiveStore, lastKnownUid, cachedCloudList, rememberUid, forgetUid } from './storage.js';
 import { armyFromRecord } from './build-army.js';
 import { getDB, invalidateDB } from './data.js';
 import { syncWahapedia, isDevHost } from './wahapedia-store.js';
@@ -49,13 +49,30 @@ async function initAuth() {
   const userEl = $('auth-user');
   const avatar = $('auth-avatar');
   const nameEl = $('auth-name');
+  const authToggle = $('auth-toggle');
+  const authMenu = $('auth-menu');
   authEl.hidden = false;
   signInBtn.addEventListener('click', () => { signInBtn.disabled = true; fb.signIn().catch(() => {}).finally(() => { signInBtn.disabled = false; }); });
-  signOutBtn.addEventListener('click', () => fb.signOutUser());
+
+  // Account dropdown (avatar + caret → name / sign out). Closes on outside
+  // click, Escape, or after signing out.
+  const closeMenu = () => { authMenu.hidden = true; authToggle.setAttribute('aria-expanded', 'false'); };
+  authToggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = authMenu.hidden;
+    authMenu.hidden = !open;
+    authToggle.setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('click', (e) => { if (!userEl.contains(e.target)) closeMenu(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+  signOutBtn.addEventListener('click', () => { closeMenu(); fb.signOutUser(); });
 
   let first = true;
   fb.onAuthChange(async (user) => {
     setActiveStore(user ? fb.makeFirestoreStore(user.uid) : localArmyStore);
+    // Remember the uid so the next cold start can paint this user's cached list
+    // instantly, before the Firebase SDK reloads (see showManager / storage.js).
+    if (user) rememberUid(user.uid); else forgetUid();
     // top-right UI
     signInBtn.hidden = !!user;
     userEl.hidden = !user;
@@ -90,10 +107,21 @@ onRoute((route) => {
 function showManager() {
   views.preview.hidden = true;
   views.manager.hidden = false;
-  // On first load, wait for auth to settle before rendering the list, so the
-  // empty-state welcome doesn't flash before signed-in cloud armies arrive.
   if (authSettled) { refreshList(); return; }
-  showListLoading();
+
+  // Auth hasn't settled yet (the Firebase SDK is still loading). Paint from what
+  // we can read synchronously so the list is near-instant instead of waiting on
+  // that CDN download; then reconcile with the authoritative store once auth is in.
+  if (!lastKnownUid()) {
+    // Signed out last time → the on-device (IndexedDB) store is already fast.
+    refreshList();
+  } else {
+    // Signed in last time → paint the cached cloud list now (empty array = known
+    // to have none). Only fall back to the spinner if we've nothing cached yet.
+    const cached = cachedCloudList();
+    if (cached) showCachedArmies(cached);
+    else showListLoading();
+  }
   authReady.then(() => { if (parseRoute().view === 'manager') refreshList(); });
 }
 
