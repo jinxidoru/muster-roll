@@ -78,9 +78,14 @@ async function initAuth() {
     userEl.hidden = !user;
     if (user) { avatar.src = user.photoURL || ''; nameEl.textContent = user.displayName || user.email || 'Signed in'; }
     hideMigration();
-    if (user) await offerMigration(); // compare local vs cloud, offer to move
+    // The backend is now chosen, which is all authReady guarantees — unblock it
+    // (and the manager reconcile) immediately. offerMigration below can be slow
+    // on a first load (it lists the cloud, building the manifest), and gating
+    // authReady on it left openArmy stuck on its loading screen until that
+    // finished; it has no reason to block opening a list.
     if (first) { first = false; resolveAuthReady(); }
     if (parseRoute().view === 'manager') refreshList();
+    if (user) await offerMigration(); // compare local vs cloud, offer to move
   });
 }
 
