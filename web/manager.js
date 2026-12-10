@@ -7,8 +7,11 @@
 import { armyStore } from './storage.js';
 import { detectSource, summaryFromSource } from './build-army.js';
 import { goArmy } from './router.js';
-import { getDB, invalidateDB } from './data.js';
-import { isDevHost, getMeta, isCached, syncWahapedia, clearWahapedia } from './wahapedia-store.js';
+import { getDB, invalidateDB, storeFor } from './data.js';
+import { isDevHost } from './csv-store.js';
+
+// The manager's datasheet-data panel is the 40k Wahapedia cross-reference cache.
+const waStore = storeFor('w40k');
 
 const $ = (id) => document.getElementById(id);
 
@@ -61,8 +64,8 @@ export function initManager() {
   // Dev-only: clear the cached Wahapedia data so the auto-load flow can be tested.
   els.waUnload.hidden = !isDevHost();
   els.waUnload.addEventListener('click', async () => {
-    await clearWahapedia();
-    invalidateDB();
+    await waStore.clear();
+    invalidateDB('w40k');
     await refreshWahapedia();
   });
   refreshWahapedia();
@@ -267,8 +270,8 @@ export function hideMigration() { if (els && els.migrate) els.migrate.hidden = t
 // --- Wahapedia data panel ---------------------------------------------------
 async function refreshWahapedia() {
   const dev = isDevHost();
-  const cached = await isCached();
-  const meta = await getMeta();
+  const cached = await waStore.isCached();
+  const meta = await waStore.getMeta();
   if (cached && meta) {
     els.waStatus.innerHTML =
       `Loaded — Wahapedia data from <strong>${meta.lastUpdate || 'unknown date'}</strong>` +
@@ -284,13 +287,13 @@ async function doSync() {
   els.waSync.disabled = true;
   els.waStatus.textContent = 'Syncing…';
   try {
-    const res = await syncWahapedia({
+    const res = await waStore.sync({
       force: false,
       onProgress: (done, total, name) => {
         els.waStatus.textContent = `Downloading ${done}/${total}… (${name})`;
       },
     });
-    invalidateDB();
+    invalidateDB('w40k');
     await getDB(); // warm the cache
     els.waStatus.textContent = res.updated ? 'Updated.' : 'Already up to date.';
   } catch (err) {

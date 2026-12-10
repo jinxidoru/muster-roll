@@ -4,13 +4,13 @@
 // Recruit export. Also resolves a detachment's stratagems, enhancements, and
 // detachment rules.
 //
-// Input is the parsed Wahapedia CSV export (see src/wahapedia.js). Pure JS,
+// Input is the parsed Wahapedia CSV export (see src/wahapedia-csv.js). Pure JS,
 // browser-safe, no I/O: the caller supplies a `{ name: csvText }` map.
 //
 // IP note: this operates on Wahapedia (Games Workshop) data living on the user's
-// device; it is never re-hosted. See src/wahapedia.js.
+// device; it is never re-hosted. See src/wahapedia-csv.js.
 
-import { parseCsv, groupBy, indexBy, htmlToText } from './wahapedia.js';
+import { parseCsv, groupBy, indexBy, htmlToText } from './wahapedia-csv.js';
 
 // Files this engine needs. The fetch script pulls the whole export, but the
 // browser only has to parse this subset (skips the 2 MB Datasheets_stratagems

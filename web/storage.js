@@ -7,7 +7,7 @@
 // plus cached display metadata — but NEVER the cross-referenced datasheets. For
 // a GW list in particular, stats/weapons/abilities are recomputed from Wahapedia
 // at view time, so a data refresh keeps every saved list current. Wahapedia data
-// itself lives in a separate store (web/wahapedia-store.js) and is intentionally
+// itself lives in a separate store (web/csv-store.js) and is intentionally
 // NOT part of this (Firebase-bound) layer — it is Games Workshop IP.
 //
 // Record shape:

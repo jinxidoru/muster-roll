@@ -8,7 +8,11 @@
 // `army` object (same shape src/parse.js emits) via showArmy().
 
 import { renderers, byId, defaultRenderer } from '../src/render.js';
-import { FACTION_PALETTE, paletteColorFor, accentFor } from '../src/renderers/shared.js';
+import { profileFor } from '../src/renderers/profiles.js';
+
+// The game of the army currently shown; drives per-game option filtering and the
+// faction color palette. Set in showArmy().
+let currentGame = 'w40k';
 
 const TYPST_VERSION = '0.7.0';
 const CDN = `https://cdn.jsdelivr.net/npm`;
@@ -181,12 +185,19 @@ function defaultPaper() {
 }
 
 // --- renderer picker (tab buttons: Sheets | Cards) -------------------------
-function buildRendererTabs() {
-  if (!byId[settings.renderer]) settings.renderer = defaultRenderer.id;
+// Only renderers that support the current game are shown (a renderer with no
+// `games` list supports all). If the persisted choice isn't available for this
+// game it falls back to the first one; a single choice hides the picker.
+function buildRendererTabs(game = 'w40k') {
+  const avail = renderers.filter((r) => !r.games || r.games.includes(game));
+  const shown = avail.length ? avail : [defaultRenderer];
+  if (!shown.some((r) => r.id === settings.renderer)) settings.renderer = shown[0].id;
   els.rendererTabs.innerHTML = '';
-  for (const r of renderers) {
+  els.rendererTabs.hidden = shown.length <= 1;
+  for (const r of shown) {
     const b = document.createElement('button');
     b.type = 'button';
+    b.dataset.rid = r.id;
     b.className = 'tab' + (r.id === settings.renderer ? ' active' : '');
     b.textContent = r.name;
     b.setAttribute('role', 'tab');
@@ -194,8 +205,8 @@ function buildRendererTabs() {
     b.addEventListener('click', () => {
       if (settings.renderer === r.id) return;
       settings.renderer = r.id;
-      els.rendererTabs.querySelectorAll('.tab').forEach((t, i) => {
-        const on = renderers[i].id === settings.renderer;
+      els.rendererTabs.querySelectorAll('.tab').forEach((t) => {
+        const on = t.dataset.rid === settings.renderer;
         t.classList.toggle('active', on);
         t.setAttribute('aria-selected', on ? 'true' : 'false');
       });
@@ -225,7 +236,10 @@ function infoIcon(text) {
 function buildOptions() {
   const r = byId[settings.renderer] || defaultRenderer;
   els.options.innerHTML = '';
-  for (const opt of r.options || []) {
+  // Only options that apply to the current game (an option with no `games` list
+  // applies to all).
+  const opts = (r.options || []).filter((o) => !o.games || o.games.includes(currentGame));
+  for (const opt of opts) {
     let val = settings.options[opt.key];
     if (val === undefined) val = (opt.key === 'paper' || opt.key === 'cardPaper') ? defaultPaper() : opt.default;
     settings.options[opt.key] = val;
@@ -294,10 +308,12 @@ function addRecentColor(hex) {
   try { localStorage.setItem(RECENT_COLORS_KEY, JSON.stringify(list)); } catch { /* ignore */ }
 }
 
-// The faction's default accent color (for the swatch when "Default" is chosen).
+// The faction's default accent color (for the swatch when "Default" is chosen),
+// resolved against the current game's palette.
 function factionDefaultColor() {
+  const p = profileFor(army);
   const f = army && army.meta && army.meta.faction;
-  return paletteColorFor(f) || accentFor(f) || '#c8102e';
+  return p.paletteColorFor(f) || p.accentFor(f) || '#c8102e';
 }
 
 // Color option: a dropdown of Default / recent colors / faction palette, plus a
@@ -321,7 +337,7 @@ function colorControl(opt, id, val) {
     sel.appendChild(g);
   }
   const g2 = document.createElement('optgroup'); g2.label = 'Factions';
-  FACTION_PALETTE.forEach((e) => addOpt(e.color, e.name, g2));
+  profileFor(army).palette.forEach((e) => addOpt(e.color, e.name, g2));
   sel.appendChild(g2);
   const has = (v) => [...sel.querySelectorAll('option')].some((o) => o.value.toLowerCase() === String(v).toLowerCase());
   // A custom hex (not one of the presets) shows as its own selected entry.
@@ -360,9 +376,21 @@ export async function showArmy(model) {
   auxDeselected.clear(); // default: all aux cards (summary/rules) included
   invalidatePdf();
   els.renderOptions.hidden = false;
+  currentGame = army.meta.game || 'w40k';
+  // Each army opens on its faction's default color. The color picker is a
+  // per-view override, so a color chosen for one army no longer bleeds onto the
+  // next (which previously left e.g. a Blades of Khorne list showing a prior
+  // army's color). saveSettings() clears any stale explicit color from storage.
+  settings.options.accent = 'faction';
+  saveSettings();
+  buildRendererTabs(currentGame); // only this game's renderers (may switch/hide)
   buildOptions(); // refresh controls (e.g. color swatch now reflects the faction)
-  els.summary.textContent =
-    `${army.meta.name} — ${[army.meta.faction, army.meta.detachment].filter(Boolean).join(' · ')} · ${army.meta.points} pts · ${army.units.length} datasheets`;
+  const sub = [
+    army.meta.faction, army.meta.detachment, army.meta.battleSize,
+    army.meta.points != null ? `${army.meta.points} pts` : '',
+  ].filter(Boolean).join(' · ');
+  const noun = army.meta.game === 'spearhead' ? 'warscrolls' : 'datasheets';
+  els.summary.textContent = `${army.meta.name} — ${sub} · ${army.units.length} ${noun}`;
   showWarnings(army.warnings);
 
   if (!ready) {

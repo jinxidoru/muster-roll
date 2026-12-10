@@ -1,41 +1,13 @@
-// Shared, browser-safe helpers for the Wahapedia Warhammer 40k 10e CSV data
-// export (https://wahapedia.ru/wh40k10ed/the-rules/data-export/). Pure JS:
-// parsing + indexing only, NO I/O. How the bytes are fetched (dev-local files
-// vs a production pass-through) is the caller's concern — see web/wahapedia.js
-// and scripts/fetch-wahapedia.js.
+// Shared, game-agnostic helpers for the Wahapedia CSV export FORMAT. Both the
+// Warhammer 40k and the Age of Sigmar exports use the identical pipe-delimited
+// layout, so the parser + HTML→text converter live here and are imported by
+// every per-game index builder (src/wahapedia-index.js, src/aos-index.js). Pure
+// JS: parsing only, NO I/O — how the bytes are fetched is the caller's concern
+// (dev-local files vs a production pass-through; see web/csv-store.js).
 //
-// IMPORTANT: this data is Games Workshop IP mirrored by Wahapedia. It is never
-// committed to this repo and never re-hosted by us — it is pulled onto the
-// user's device (dev: local files under data/wahapedia/; prod: through a
-// pass-through the user configures) and kept there. See [[project-overview]].
-
-// 11th edition (current). Wahapedia keeps older editions at wh40k10ed/wh40k9ed,
-// but the live game — and the GW app's exports — are 11e, so we track that path.
-export const WAHAPEDIA_BASE = 'https://wahapedia.ru/wh40k11ed';
-
-// Every CSV in the export. Order is roughly by dependency (reference tables
-// first) but parsing is order-independent. `Last_update` is the sync sentinel.
-export const WAHAPEDIA_FILES = [
-  'Factions',
-  'Source',
-  'Abilities',
-  'Detachment_abilities',
-  'Stratagems',
-  'Enhancements',
-  'Datasheets',
-  'Datasheets_abilities',
-  'Datasheets_keywords',
-  'Datasheets_models',
-  'Datasheets_options',
-  'Datasheets_wargear',
-  'Datasheets_unit_composition',
-  'Datasheets_models_cost',
-  'Datasheets_stratagems',
-  'Datasheets_enhancements',
-  'Datasheets_detachment_abilities',
-  'Datasheets_leader',
-  'Last_update',
-];
+// IMPORTANT: this operates on Games Workshop IP mirrored by Wahapedia. It is
+// never committed to this repo and never re-hosted by us — it is pulled onto the
+// user's device and kept there. See [[project-overview]].
 
 // Parse a Wahapedia pipe-delimited CSV into an array of row objects keyed by
 // the header. Format quirks handled here:
@@ -70,7 +42,7 @@ export function parseCsv(text) {
 }
 
 // One record string -> array of field values (drop the single trailing '|').
-function splitRow(rec) {
+export function splitRow(rec) {
   const body = rec.endsWith('|') ? rec.slice(0, -1) : rec;
   return body.split('|');
 }

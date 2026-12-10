@@ -270,6 +270,36 @@ select {
 .empty-welcome p { margin: 6px auto; max-width: 440px; font-size: 14px; line-height: 1.5; color: var(--ink); }
 .empty-welcome .empty-hint { color: var(--muted); font-size: 13px; margin-top: 12px; }
 
+/* ===================== LANDING MODE SWITCH ============================= */
+/* 40k Armies ↔ Spearhead, on the two landing views. */
+.mode-switch { display: flex; gap: 6px; margin-bottom: 18px; }
+.mode-tab {
+  font: inherit; font-weight: 700; font-size: 14px; padding: 9px 18px;
+  text-decoration: none; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--muted);
+}
+.mode-tab:hover { border-color: var(--ink); color: var(--ink); }
+.mode-tab.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+/* ===================== SPEARHEAD CATALOGUE ============================= */
+.catalog { display: flex; flex-direction: column; gap: 22px; }
+.catalog-faction {
+  margin: 0 0 10px; font-size: 15px; letter-spacing: .3px;
+  padding-bottom: 6px; border-bottom: 2px solid var(--line);
+}
+.catalog-grid {
+  display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.catalog-card {
+  text-align: left; cursor: pointer; font: inherit; color: inherit;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px 14px; transition: border-color .15s, box-shadow .15s;
+}
+.catalog-card:hover { border-color: #cbd5e1; box-shadow: 0 1px 4px rgba(0, 0, 0, .06); }
+.catalog-box { font-weight: 700; font-size: 14.5px; }
+.catalog-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
 .crumb { margin: 0 0 12px; font-size: 13px; }
 .back-link { text-decoration: none; }
 .back-link:hover { text-decoration: underline; }

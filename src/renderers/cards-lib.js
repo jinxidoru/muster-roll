@@ -8,6 +8,7 @@ import {
   stratagemSteps, stratagemTitle, qrCode,
   splitProfiles, rosterGroups, subsetKeywords, datasheetGroups, resolveAccent,
 } from './shared.js';
+import { W40K_PROFILE } from './profiles.js';
 
 // Expanded ability/rule body (the "Expanded ability layout" option): bullet runs
 // become a tight list, blank lines become paragraph breaks — instead of flat
@@ -868,36 +869,44 @@ export function unitList(army) {
 // alternate profiles show as indented italic rows, subset keywords follow the
 // name after an em-dash, the Pts column is optional, and rows are alphabetized.
 // Two layouts share this model: LANDSCAPE for the on-screen preview, and a
-// PORTRAIT card (header at top, like the unit cards) for the imposed PDF.
-const SUMMARY_STAT_KEYS = ['M', 'T', 'Sv', 'InSv', 'W', 'LD', 'OC'];
+// PORTRAIT card (header at top, like the unit cards) for the imposed PDF. The
+// stat columns come from the game profile (see summaryModel).
 
 // Font sizes (pt) for the landscape summary table.
 const SUMMARY_SIZE = {
   landscape: { name: 6.2, kw: 5, cell: 6.2, secName: 6, secCell: 6, header: 5.5, inset: 3 },
 };
 
-// Build the shared table model (columns + rows) for the army summary.
+// Build the shared table model (columns + rows) for the army summary. The stat
+// columns come from the game profile (40k M/T/Sv/Inv/W/Ld/OC vs AoS
+// Move/Health/Save/Control/Ward); defaults to 40k for callers that pass none.
 function summaryModel(army, opts, S) {
-  const showPoints = opts.showPoints !== false;
+  const profile = opts.profile || W40K_PROFILE;
+  const statKeys = profile.statCols.map((c) => c.key);
+  const statHeaders = profile.statCols.map((c) => c.header);
+  const noun = profile.id === 'spearhead' ? 'warscroll' : 'datasheet';
   const groups = rosterGroups(army.units).sort((a, b) =>
     a.unit.name.localeCompare(b.unit.name, undefined, { sensitivity: 'base' }));
+  // Hide the Pts column when nothing is costed (e.g. a Spearhead box).
+  const anyPoints = army.units.some((u) => u.points != null);
+  const showPoints = opts.showPoints !== false && anyPoints;
   const showCount = groups.some((g) => g.count > 1);
   const meta = [
     army.meta.faction, army.meta.detachment, army.meta.battleSize,
     army.meta.points != null ? `${army.meta.points} pts` : '',
-    `${groups.length} datasheet${groups.length === 1 ? '' : 's'}`,
+    `${groups.length} ${noun}${groups.length === 1 ? '' : 's'}`,
   ].filter(Boolean).join('  ·  ');
 
   const cols = [
-    ...(showCount ? ['#'] : []), 'Unit', 'M', 'T', 'Sv', 'Inv', 'W', 'Ld', 'OC',
+    ...(showCount ? ['#'] : []), 'Unit', ...statHeaders,
     ...(showPoints ? ['Pts'] : []),
   ];
   const colSpec = [
-    ...(showCount ? ['auto'] : []), '1fr', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto',
+    ...(showCount ? ['auto'] : []), '1fr', ...statHeaders.map(() => 'auto'),
     ...(showPoints ? ['auto'] : []),
   ];
   const alignSpec = [
-    ...(showCount ? ['center'] : []), 'left', 'center', 'center', 'center', 'center', 'center', 'center', 'center',
+    ...(showCount ? ['center'] : []), 'left', ...statHeaders.map(() => 'center'),
     ...(showPoints ? ['center'] : []),
   ];
   const headerRow = cols
@@ -906,7 +915,7 @@ function summaryModel(army, opts, S) {
 
   const nameCell = (u) => {
     const models = u.models > 1 ? ` (${u.models})` : '';
-    const kw = subsetKeywords(u.keywords || []);
+    const kw = subsetKeywords(u.keywords || [], profile.subsetKeywordList);
     const tail = kw.length
       ? ` #text(fill: luma(130), size: ${S.kw}pt, weight: "regular")[— ${mk(kw.join(', ').toUpperCase())}]`
       : '';
@@ -916,12 +925,12 @@ function summaryModel(army, opts, S) {
   const rows = [];
   for (const g of groups) {
     const u = g.unit;
-    const { main, secondary } = splitProfiles(u);
+    const { main, secondary } = splitProfiles(u, profile.statlineKeys);
     const chars = main ? main.chars : {};
     rows.push([
       ...(showCount ? [`[#text(size: ${S.cell}pt)[${mk(String(g.count))}]]`] : []),
       nameCell(u),
-      ...SUMMARY_STAT_KEYS.map((k) => `[#text(size: ${S.cell}pt)[${mk(statVal(chars, k) || '—')}]]`),
+      ...statKeys.map((k) => `[#text(size: ${S.cell}pt)[${mk(statVal(chars, k) || '—')}]]`),
       ...(showPoints ? [`[#text(size: ${S.cell}pt)[${mk(u.points != null ? String(u.points) : '—')}]]`] : []),
     ].join(', '));
     for (const s of secondary) {
@@ -930,7 +939,7 @@ function summaryModel(army, opts, S) {
         `[#h(0.6em)#text(size: ${S.secName}pt, fill: luma(110), style: "italic")[${mk(s.name)}]]`,
         // A stat that DIFFERS from the main profile prints in the main (ink)
         // color; matching stats stay faint, so the difference stands out.
-        ...SUMMARY_STAT_KEYS.map((k) => {
+        ...statKeys.map((k) => {
           const v = statVal(s.chars, k) || '—';
           const same = v === (statVal(chars, k) || '—');
           return same
@@ -997,7 +1006,7 @@ function summaryCardsLit(army, cw, ch, round = true, opts = {}) {
 export function summaryCardsBlock(army, sizeKey, accentHex, opts = {}) {
   const { w, h } = CARD_SIZES[sizeKey] || CARD_SIZES.standard;
   const copies = Math.max(1, Math.min(2, opts.copies || 1));
-  const cardsLit = summaryCardsLit(army, w, h, false, { showPoints: !!opts.showPoints });
+  const cardsLit = summaryCardsLit(army, w, h, false, { showPoints: !!opts.showPoints, profile: opts.profile });
   return `#{
   let accent = rgb("${accentHex}")
   let ink = rgb("#1a1a1a")

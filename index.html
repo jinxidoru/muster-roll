@@ -37,6 +37,13 @@
   </header>
 
   <main>
+    <!-- Landing mode switch: your imported 40k armies vs the static AoS Spearhead
+         catalogue. Shown on the two landing views; hidden in the print preview. -->
+    <nav id="mode-switch" class="mode-switch" hidden aria-label="Game">
+      <a href="#/" class="mode-tab" data-mode="w40k">40k Armies</a>
+      <a href="#/spearhead" class="mode-tab" data-mode="spearhead">Spearhead</a>
+    </nav>
+
     <!-- ======================= ARMY MANAGER (landing) ======================= -->
     <section id="manager" hidden>
       <div id="migrate-banner" class="migrate-banner" hidden>
@@ -100,9 +107,18 @@
       </div>
     </section>
 
+    <!-- ===================== SPEARHEAD CATALOGUE (landing) ================== -->
+    <!-- A static, read-only browse of every AoS Spearhead box (no import/paste/
+         storage). Built from the Wahapedia AoS data on first visit. -->
+    <section id="catalog" hidden>
+      <div id="catalog-loading" class="list-loading" hidden><span class="spinner" aria-hidden="true"></span><span class="list-loading-text">Loading Spearheads…</span></div>
+      <p id="catalog-status" class="status" role="status" hidden></p>
+      <div id="catalog-list" class="catalog"></div>
+    </section>
+
     <!-- ========================== PRINT PREVIEW ============================= -->
     <div id="preview-view" hidden>
-      <p class="crumb"><a href="#/" class="link back-link">← All armies</a></p>
+      <p class="crumb"><a id="back-link" href="#/" class="link back-link">← All armies</a></p>
 
       <div id="loading" class="loading" hidden>
         <div class="spinner" aria-hidden="true"></div>

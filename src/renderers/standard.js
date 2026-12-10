@@ -6,6 +6,7 @@ import {
   splitProfiles, rosterGroups, subsetKeywords, datasheetGroups, resolveAccent,
   stratagemSteps, stratagemTitle, qrCode,
 } from './shared.js';
+import { profileFor } from './profiles.js';
 // The optional "summary cards" final page reuses the Cards renderer's army-
 // summary card, laid out in a self-contained scope (see summaryCardsBlock).
 import { summaryCardsBlock } from './cards-lib.js';
@@ -60,37 +61,36 @@ function preamble(accent, paper) {
 `;
 }
 
-// Stat characteristic order shown in the roster table (after the Unit column).
-const STAT_KEYS = ['M', 'T', 'Sv', 'InSv', 'W', 'LD', 'OC'];
-
-function statCells(chars) {
-  return STAT_KEYS.map((k) => ts(statVal(chars, k) || '—'));
+function statCells(chars, profile) {
+  return profile.statCols.map(({ key }) => ts(statVal(chars, key) || '—'));
 }
 
 // Unit name cell: bold name (+ model count in parens), then any surfaced subset
 // keywords after an em-dash in a lighter color.
-function unitNameCell(u) {
+function unitNameCell(u, profile) {
   const models = u.models > 1 ? ` (${u.models})` : '';
-  const kw = subsetKeywords(u.keywords || []);
+  const kw = subsetKeywords(u.keywords || [], profile.subsetKeywordList);
   const tail = kw.length ? ` #text(fill: luma(130))[— ${mk(kw.join(', ').toUpperCase())}]` : '';
   return `[#text(weight: "bold")[${mk(u.name + models)}]${tail}]`;
 }
 
 // `opts`: { showPoints, showCount }. showCount adds a leading quantity column
-// (only when some unit is present in multiples).
-function rosterTable(units, opts = {}) {
+// (only when some unit is present in multiples). The stat columns come from the
+// game profile (40k M/T/Sv/Inv/W/Ld/OC vs AoS Move/Health/Save/Control/Ward).
+function rosterTable(units, opts = {}, profile) {
+  const statKeys = profile.statCols.map((s) => s.key);
   const groups = rosterGroups(units);
   const showCount = groups.some((g) => g.count > 1);
   const showPoints = opts.showPoints !== false;
   const rows = [];
   for (const g of groups) {
     const u = g.unit;
-    const { main, secondary } = splitProfiles(u);
+    const { main, secondary } = splitProfiles(u, profile.statlineKeys);
     const chars = main ? main.chars : {};
     rows.push([
       ...(showCount ? [ts(String(g.count))] : []),
-      unitNameCell(u),
-      ...statCells(chars),
+      unitNameCell(u, profile),
+      ...statCells(chars, profile),
       ...(showPoints ? [u.points == null ? ts('—') : ts(String(u.points))] : []),
     ].join(', '));
 
@@ -101,7 +101,7 @@ function rosterTable(units, opts = {}) {
       rows.push([
         ...(showCount ? [ts('')] : []),
         `[#h(1em)#text(fill: luma(110), style: "italic")[${mk(s.name)}]]`,
-        ...STAT_KEYS.map((k) => {
+        ...statKeys.map((k) => {
           const v = statVal(s.chars, k) || '—';
           const same = v === (statVal(chars, k) || '—');
           return same ? `[#text(fill: luma(110))[${mk(v)}]]` : `[${mk(v)}]`;
@@ -111,16 +111,17 @@ function rosterTable(units, opts = {}) {
     }
   }
 
+  const statHeaders = profile.statCols.map((s) => s.header);
   const cols = [
-    ...(showCount ? ['#'] : []), 'Unit', 'M', 'T', 'Sv', 'Inv', 'W', 'Ld', 'OC',
+    ...(showCount ? ['#'] : []), 'Unit', ...statHeaders,
     ...(showPoints ? ['Pts'] : []),
   ];
   const colSpec = [
-    ...(showCount ? ['auto'] : []), '1fr', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto',
+    ...(showCount ? ['auto'] : []), '1fr', ...statHeaders.map(() => 'auto'),
     ...(showPoints ? ['auto'] : []),
   ];
   const align = [
-    ...(showCount ? ['center'] : []), 'left', 'center', 'center', 'center', 'center', 'center', 'center', 'center',
+    ...(showCount ? ['center'] : []), 'left', ...statHeaders.map(() => 'center'),
     ...(showPoints ? ['center'] : []),
   ];
   // '#' is special in Typst markup — escape it in the count-column header.
@@ -147,7 +148,7 @@ function weaponNameCell(name) {
   return `[${mk(m[1])}#linebreak()#text(fill: luma(130))[${mk(m[2].trim())}]]`;
 }
 
-function weaponTable(u, opts = {}) {
+function weaponTable(u, opts = {}, profile) {
   const all = [
     ...u.ranged.map((w) => ({ ...w, kind: 'R' })),
     ...u.melee.map((w) => ({ ...w, kind: 'M' })),
@@ -155,26 +156,20 @@ function weaponTable(u, opts = {}) {
   if (!all.length) return '';
   const rows = all.map((w) => {
     const c = w.chars;
-    const skill = c.BS || c.WS || '—';
     let kw = formatKeywords(c.Keywords || '');
     if (opts.weaponKeywordsCaps && kw) kw = kw.toUpperCase();
-    const range = c.Range && c.Range !== 'Melee' ? c.Range : '—';
     const marker = w.kind === 'R' ? 'ico("⌖", dy: -0.5pt)' : 'ico("⚔")';
     return [
       marker,
       weaponNameCell(w.name),
-      ts(range),
-      ts(c.A || '—'),
-      ts(skill),
-      ts(c.S || '—'),
-      ts(c.AP || '—'),
-      ts(c.D || '—'),
+      // Six game-specific stat cells (40k Rng/A/BS-WS/S/AP/D vs AoS Rng/A/Hit/Wnd/Rnd/Dmg).
+      ...profile.weaponCells(c).map((v) => ts(v || '—')),
       // Keywords at 7pt — matching the unit keyword line's size, which is a touch
       // smaller than the 7.6pt weapon-stat cells.
       `[#text(size: 7pt)[${mk(kw || '—')}]]`,
     ].join(', ');
   });
-  const header = ['', 'Weapon', 'Rng', 'A', 'BS/WS', 'S', 'AP', 'D', 'Keywords']
+  const header = ['', 'Weapon', ...profile.weaponHeaders, 'Keywords']
     .map((h) => `hc[${h}]`)
     .join(', ');
   // With headers off, there's no header row: shade even rows so the first data
@@ -224,9 +219,16 @@ function splitBalanced(items) {
   k = Math.min(Math.max(k, 1), items.length); // always leave at least one on the left
   return [items.slice(0, k), items.slice(k)];
 }
-function abilityItem(a) {
+// A small colored phase pill shown before an ability name (AoS; the profile
+// returns null when the ability has no phase, so 40k is unaffected).
+function phasePill(a, profile) {
+  const tag = profile && profile.abilityTag ? profile.abilityTag(a) : null;
+  if (!tag) return '';
+  return `#box(fill: rgb("${tag.color}"), inset: (x: 4pt, y: 1.6pt), radius: 2pt, baseline: 0.9pt, text(fill: white, size: 6pt, weight: "bold")[${mk(tag.label.toUpperCase())}])#h(3pt)`;
+}
+function abilityItem(a, profile) {
   const t = clean(a.text);
-  const name = `#text(weight: "bold")[${mk(a.name)}]`;
+  const name = `${phasePill(a, profile)}#text(weight: "bold")[${mk(a.name)}]`;
   return t ? `${name} — ${mk(t)}` : name;
 }
 
@@ -263,14 +265,27 @@ function richText(raw) {
   return blocks.join('\n\n');
 }
 
-// An ability as an expanded block: bold name, then its structured body.
-function abilityItemExpanded(a) {
+// An ability as an expanded block: optional phase pill, bold name, then body.
+function abilityItemExpanded(a, profile) {
   const body = richText(a.text);
-  const name = `#text(weight: "bold")[${mk(a.name)}]`;
+  const name = `${phasePill(a, profile)}#text(weight: "bold")[${mk(a.name)}]`;
   return body ? `${name} — ${body}` : name;
 }
 
-function unitDetail(u, opts = {}) {
+// A compact statline table for one unit, shown on its own datasheet when the
+// "stats on warscroll" option is on. Uses the game profile's stat columns and
+// the main profile (alternate profiles stay in the top summary table).
+function statStrip(u, profile) {
+  const { main } = splitProfiles(u, profile.statlineKeys);
+  if (!main) return '';
+  const headers = profile.statCols.map((s) => `hc[${s.header}]`).join(', ');
+  const cells = profile.statCols.map((s) => ts(statVal(main.chars, s.key) || '—')).join(', ');
+  const cols = profile.statCols.map(() => 'auto').join(', ');
+  return `#block(above: 2pt, below: 3pt, breakable: false)[#table(\n` +
+    `  columns: (${cols}), align: center,\n  ${headers},\n  ${cells},\n)]`;
+}
+
+function unitDetail(u, opts = {}, profile) {
   const parts = [];
   const twoCol = opts.detailsTwoColumn === true;
   const expanded = opts.expandedRules === true;
@@ -281,9 +296,14 @@ function unitDetail(u, opts = {}) {
   if (u.keywords.length) meta.push(u.keywords.join(', ').toUpperCase());
   parts.push(`#unitband(${ts(u.name)}, ${ts(meta.join('  ·  '))})`);
 
-  // (Stat profiles — including alternate/secondary — live only in the top table.)
+  // Optional per-unit statline (AoS "stats on warscroll"); otherwise the
+  // statlines live only in the top summary table.
+  if (opts.statsOnWarscroll) {
+    const strip = statStrip(u, profile);
+    if (strip) parts.push(strip);
+  }
 
-  const wt = weaponTable(u, opts);
+  const wt = weaponTable(u, opts, profile);
   if (wt) parts.push(wt.trimEnd());
 
   // Everything below the weapon list (core/faction, abilities, enhancements) is
@@ -308,11 +328,11 @@ function unitDetail(u, opts = {}) {
     ? cf.map(({ label, vals }) => `#text(weight: "bold")[${label}] — ${mk(vals.join(', '))}`)
     : [];
   const mkAbility = expanded ? abilityItemExpanded : abilityItem;
-  const abilItems = u.abilities.map(mkAbility);
+  const abilItems = u.abilities.map((a) => mkAbility(a, profile));
   // Transport capacity is a non-statline profile (dropped from the stat table by
   // splitProfiles); surface it here as a "Transport" ability instead.
   const cap = (u.stats || []).find((s) => s.chars && s.chars.Capacity);
-  if (cap) abilItems.push(mkAbility({ name: 'Transport', text: cap.chars.Capacity }));
+  if (cap) abilItems.push(mkAbility({ name: 'Transport', text: cap.chars.Capacity }, profile));
   if (twoCol || expanded) {
     // Two-column (or expanded): Core + Faction share one line; each ability then
     // gets its own paragraph — so the columns break cleanly between items, and
@@ -408,13 +428,14 @@ function stratagemStepItem(s) {
 }
 
 function render(army, options = {}) {
-  const accent = resolveAccent(options, army);
+  const profile = profileFor(army);
+  const accent = resolveAccent(options, army, profile);
   const paper = PAPERS[options.paper] || 'us-letter';
   const opts = {
     weaponHeaders: bool(options.weaponHeaders, true),
-    weaponKeywordsCaps: bool(options.weaponKeywordsCaps, true),
+    weaponKeywordsCaps: true, // weapon keywords are always ALL CAPS now (no longer an option)
     coreFactionInAbilities: bool(options.coreFactionInAbilities, true),
-    detailsTwoColumn: bool(options.detailsTwoColumn, true),
+    detailsTwoColumn: true, // running text is always two-column now (no longer an option)
     expandedRules: bool(options.expandedRules, true),
     pageNumbers: bool(options.pageNumbers, true),
     showStratagems: bool(options.showStratagems, true),
@@ -422,6 +443,9 @@ function render(army, options = {}) {
     showGlossary: bool(options.showGlossary, true),
     pageBreaks: bool(options.pageBreaks, true),
     promoQr: bool(options.promoQr, true),
+    // AoS-only option; default on for Spearhead, never applied to 40k (whose
+    // statlines stay in the top summary table).
+    statsOnWarscroll: bool(options.statsOnWarscroll, profile.id === 'spearhead'),
   };
   // Unit summary placement: the stat overview as the table at the top of the
   // sheet ('top', default), as two tarot-size cards on a final page ('cards'),
@@ -457,14 +481,36 @@ function render(army, options = {}) {
     a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
   );
 
+  // Points column: respect the option, but auto-hide it when nothing is costed
+  // (e.g. a Spearhead box, whose units have no individual points).
+  const anyPoints = units.some((u) => u.points != null);
   if (showTopSummary) {
-    doc += rosterTable(units, { showPoints: bool(options.showPoints, true) }) + '\n';
+    doc += rosterTable(units, { showPoints: bool(options.showPoints, true) && anyPoints }, profile) + '\n';
   }
   // Datasheets: units differing only by enhancement share one datasheet. Their
   // enhancements are listed inline here only when "with unit" is on; otherwise
   // they're grouped into the rules section below.
   for (const g of datasheetGroups(units)) {
-    doc += unitDetail(g.unit, { ...opts, enhancements: enhWithUnit ? g.enhancements : [] });
+    doc += unitDetail(g.unit, { ...opts, enhancements: enhWithUnit ? g.enhancements : [] }, profile);
+  }
+
+  // Profile-supplied rules sections (AoS: Battle Traits / Regiment Abilities /
+  // Enhancements / lores, from the box's Faction_abilities). For 40k this is
+  // empty — its rules/enhancements/stratagems/glossary code below handles it.
+  const extra = profile.extraSections ? profile.extraSections(army, opts) : [];
+  if (extra.length) {
+    if (opts.pageBreaks) doc += `#pagebreak()\n`;
+    for (const sec of extra) {
+      if (!sec.items.length) continue;
+      doc += `#section(${ts(sec.title)})\n`;
+      const items = sec.items.map((it) => {
+        const body = opts.expandedRules ? richText(it.text) : mk(clean(it.text));
+        return body
+          ? `#text(size: 7pt)[#text(weight: "bold")[${mk(it.name)} — ] ${body}]`
+          : `#text(size: 7pt)[#text(weight: "bold")[${mk(it.name)}]]`;
+      });
+      doc += sectionList(items, opts.detailsTwoColumn);
+    }
   }
 
   // --- rules group (army & detachment rules, enhancements, stratagems) ------
@@ -577,7 +623,7 @@ function render(army, options = {}) {
   if (summaryCardCopies > 0) {
     doc += `#pagebreak()\n`;
     doc += summaryCardsBlock(army, 'tarot', accent, {
-      copies: summaryCardCopies, showPoints: bool(options.showPoints, true),
+      copies: summaryCardCopies, showPoints: bool(options.showPoints, true), profile,
     }) + '\n';
   }
 
@@ -588,6 +634,7 @@ export default {
   id: 'standard',
   name: 'Sheets',
   description: 'Dense whole-army quick-reference on one or two pages.',
+  games: ['w40k', 'spearhead'],
   options: [
     {
       key: 'paper',
@@ -624,6 +671,14 @@ export default {
       ],
     },
     {
+      key: 'statsOnWarscroll',
+      label: 'Stats on each warscroll',
+      type: 'bool',
+      default: true,
+      games: ['spearhead'],
+      help: 'Print the unit’s statline (Move / Health / Save / Control / Ward) on its own warscroll, as on an AoS warscroll card — in addition to the summary at the top of the sheet.',
+    },
+    {
       key: 'pageNumbers',
       label: 'Page numbers',
       type: 'bool',
@@ -645,25 +700,11 @@ export default {
       help: 'Show the column-header row (Weapon / Rng / A / BS-WS / S / AP / D / Keywords) above each unit’s weapons. Turn off to drop the repeated headers and tuck the weapon table tight under the unit’s name band — denser, but you lose the column labels.',
     },
     {
-      key: 'weaponKeywordsCaps',
-      label: 'Weapon keywords in caps',
-      type: 'bool',
-      default: true,
-      help: 'Render every weapon keyword in ALL CAPS (e.g. “ASSAULT, RAPID FIRE 1”) instead of Title Case. Matches the look of the official datasheets.',
-    },
-    {
       key: 'coreFactionInAbilities',
       label: 'Core/Faction in ability list',
       type: 'bool',
       default: true,
       help: 'Fold each unit’s Core and Faction ability keywords into the front of its abilities line (e.g. “Core — Deep Strike, Infiltrators | Faction — Oath of Moment”) instead of showing them on their own separate line above the abilities.',
-    },
-    {
-      key: 'detailsTwoColumn',
-      label: 'Two-column details',
-      type: 'bool',
-      default: true,
-      help: 'Lay out running text in two balanced columns: the details below each unit’s weapon table (core/faction, abilities, enhancements) and the Army & Detachment Rules, Enhancements, and Keyword Glossary sections. Each ability becomes its own line so the columns break cleanly between them. On by default; turn off for a single-column layout.',
     },
     {
       key: 'expandedRules',
@@ -677,6 +718,7 @@ export default {
       label: 'Enhancements with unit',
       type: 'bool',
       default: true,
+      games: ['w40k'],
       help: 'On (default): show each enhancement inline on its unit’s datasheet. Off: list them in a separate section grouped with the army & detachment rules, each clearly marked “Enhancement — …”.',
     },
     {
@@ -684,6 +726,7 @@ export default {
       label: 'Include stratagems',
       type: 'bool',
       default: true,
+      games: ['w40k'],
       help: 'Show the detachment’s stratagems in a section below the army & detachment rules (same two-column layout). Inferred from the army’s detachment; only available when datasheet data is loaded.',
     },
     {
@@ -691,6 +734,7 @@ export default {
       label: 'Include core stratagems',
       type: 'bool',
       default: true,
+      games: ['w40k'],
       help: 'Add the universal Core stratagems (Command Re-roll, Counter-offensive, Epic Challenge, Fire Overwatch, …) as their own section at the end of the sheet.',
     },
     {
@@ -709,10 +753,10 @@ export default {
     },
     {
       key: 'promoQr',
-      label: '“Build your own” QR code',
+      label: 'Include QR code',
       type: 'bool',
       default: true,
-      help: 'Print a small QR code in the bottom-right corner of the last page, linking to this app so anyone can build their own roster. On by default.',
+      help: 'Print a small QR code in the bottom-right corner of the last page, linking to this app. On by default.',
     },
   ],
   render,

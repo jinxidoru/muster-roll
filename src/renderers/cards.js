@@ -17,6 +17,8 @@ export default {
   id: 'cards',
   name: 'Cards',
   description: 'One unit per card; the PDF imposes the selected cards onto the page.',
+  // Games this renderer supports (not yet profile-aware for AoS → 40k only).
+  games: ['w40k'],
   // Tells the app to use the per-card preview (individual cards + checkboxes).
   perCardPreview: true,
   // Suffix for the downloaded PDF filename: "Army Name (Cards).pdf".

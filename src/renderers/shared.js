@@ -96,11 +96,13 @@ export function paletteColorFor(faction) {
 // option wins, else the faction's true palette color, else the readability-tuned
 // faction accent. Renderers that put white-on-accent text should pair this with
 // a contrast-aware text color (see `onaccent` in the preambles).
-export function resolveAccent(options, army) {
+export function resolveAccent(options, army, profile = null) {
   const a = options && options.accent;
   if (typeof a === 'string' && /^#[0-9a-fA-F]{6}$/.test(a)) return a;
   const faction = army && army.meta && army.meta.faction;
-  return paletteColorFor(faction) || accentFor(faction);
+  const pal = (profile && profile.paletteColorFor) || paletteColorFor;
+  const acc = (profile && profile.accentFor) || accentFor;
+  return pal(faction) || acc(faction);
 }
 
 // --- roster/summary table helpers (shared by Standard + Cards summary) ------
@@ -109,12 +111,12 @@ export const SUBSET_KEYWORDS = [
   'infantry', 'swarm', 'beast', 'monster', 'vehicle', 'psyker',
   'character', 'fly', 'titanic', 'mounted',
 ];
-export function subsetKeywords(keywords) {
+export function subsetKeywords(keywords, list = SUBSET_KEYWORDS) {
   const seen = new Set();
   const out = [];
   for (const k of keywords || []) {
     const lc = String(k).toLowerCase();
-    if (SUBSET_KEYWORDS.includes(lc) && !seen.has(lc)) { seen.add(lc); out.push(k); }
+    if (list.includes(lc) && !seen.has(lc)) { seen.add(lc); out.push(k); }
   }
   return out;
 }
@@ -122,8 +124,8 @@ export function subsetKeywords(keywords) {
 // Characteristics that make a profile a real statline (as opposed to, e.g., a
 // Transport "Capacity" profile that carries only descriptive text).
 const STATLINE_KEYS = ['M', 'T', 'Sv', 'InSv', 'W', 'LD', 'OC'];
-function hasStatline(chars) {
-  return STATLINE_KEYS.some((k) => String(chars[k] ?? '').trim() !== '');
+function hasStatline(chars, keys = STATLINE_KEYS) {
+  return keys.some((k) => String(chars[k] ?? '').trim() !== '');
 }
 
 // The main profile is the bulk trooper, whose name matches the unit (e.g.
@@ -133,9 +135,9 @@ function hasStatline(chars) {
 // Nob" statted the same as "Warbiker") are dropped — they add nothing to the
 // list — as are duplicate alternates. Non-statline profiles (e.g. a Transport
 // "Capacity" line) are dropped too: they'd otherwise show as an all-dashes row.
-export function splitProfiles(u) {
+export function splitProfiles(u, statlineKeys = STATLINE_KEYS) {
   if (!u.stats || !u.stats.length) return { main: null, secondary: [] };
-  const lines = u.stats.filter((s) => hasStatline(s.chars));
+  const lines = u.stats.filter((s) => hasStatline(s.chars, statlineKeys));
   const pool = lines.length ? lines : u.stats; // fall back if nothing has stats
   const nameLc = u.name.toLowerCase();
   const singular = nameLc.replace(/s$/, '');

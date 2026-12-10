@@ -5,16 +5,36 @@
 
 import { onRoute, parseRoute } from './router.js';
 import { initManager, refreshList, showMigration, hideMigration, showListLoading, showCachedArmies } from './manager.js';
+import { initCatalog, showCatalog } from './catalog.js';
 import { showArmy } from './app.js';
 import { armyStore, localArmyStore, setActiveStore, lastKnownUid, cachedCloudList, rememberUid, forgetUid } from './storage.js';
 import { armyFromRecord } from './build-army.js';
-import { getDB, invalidateDB } from './data.js';
-import { syncWahapedia, isDevHost } from './wahapedia-store.js';
+import { spearheadToArmy } from '../src/aos-index.js';
+import { getDB, invalidateDB, storeFor, ensureDB } from './data.js';
+import { isDevHost } from './csv-store.js';
 
 const $ = (id) => document.getElementById(id);
-const views = { manager: $('manager'), preview: $('preview-view') };
+const views = { manager: $('manager'), catalog: $('catalog'), preview: $('preview-view') };
+const modeSwitch = $('mode-switch');
+const backLink = $('back-link');
 const appEl = $('app');
 const loadingEl = $('loading');
+
+// Show exactly one top-level view; the mode switch rides on the two landing
+// views and is hidden in the preview.
+function showView(name) {
+  views.manager.hidden = name !== 'manager';
+  views.catalog.hidden = name !== 'catalog';
+  views.preview.hidden = name !== 'preview';
+  modeSwitch.hidden = name === 'preview';
+}
+function setMode(mode) {
+  for (const a of modeSwitch.querySelectorAll('.mode-tab')) {
+    a.classList.toggle('active', a.dataset.mode === mode);
+  }
+}
+// The preview's back crumb points at whichever landing we came from.
+function setCrumb(text, href) { backLink.textContent = text; backLink.setAttribute('href', href); }
 
 // Bundled core-keyword definitions (shared by both formats' glossaries). Absent
 // file → stays {} and the glossary falls back to export-embedded definitions.
@@ -27,6 +47,7 @@ let coreGlossary = {};
 })();
 
 initManager();
+initCatalog();
 
 // --- auth (optional) --------------------------------------------------------
 // Firebase loads lazily; if its CDN is unreachable the app stays local-only.
@@ -106,12 +127,20 @@ async function offerMigration() {
 
 onRoute((route) => {
   if (route.view === 'army') openArmy(route.id);
+  else if (route.view === 'spearhead') openSpearhead(route.id);
+  else if (route.view === 'catalog') showCatalogView();
   else showManager();
 });
 
+function showCatalogView() {
+  showView('catalog');
+  setMode('spearhead');
+  showCatalog();
+}
+
 function showManager() {
-  views.preview.hidden = true;
-  views.manager.hidden = false;
+  showView('manager');
+  setMode('w40k');
   if (authSettled) { refreshList(); return; }
 
   // Auth hasn't settled yet (the Firebase SDK is still loading). Paint from what
@@ -131,8 +160,8 @@ function showManager() {
 }
 
 async function openArmy(id) {
-  views.manager.hidden = true;
-  views.preview.hidden = false;
+  showView('preview');
+  setCrumb('← All armies', '#/');
   // Show the spinner immediately: the steps below (auth settling, a Firestore
   // record fetch, maybe a datasheet-data load) are async, and without this the
   // preview view would sit blank — just the "← All armies" crumb — until one of
@@ -166,16 +195,40 @@ async function openArmy(id) {
   catch { /* engine error already rendered by showArmy */ }
 }
 
+// Open one Spearhead box in the print preview. No auth/roster fetch — the box
+// comes straight from the (synced-on-demand) AoS catalogue DB.
+async function openSpearhead(id) {
+  showView('preview');
+  setCrumb('← All Spearheads', '#/spearhead');
+  showLoading('Loading…');
+  let db;
+  try {
+    db = await ensureDB('spearhead', (done, total) =>
+      showLoading(`Loading Spearhead data… (${done}/${total})`));
+  } catch (err) {
+    previewMessage(
+      `Couldn't load Spearhead data: ${err.message}` +
+      (isDevHost() ? '' : ' The datasheet-data service isn’t available yet.'),
+      true,
+    );
+    return;
+  }
+  const sh = db.spearheadById(id);
+  if (!sh) { location.hash = '#/spearhead'; return; }
+  try { await showArmy(spearheadToArmy(sh)); }
+  catch { /* engine error already rendered by showArmy */ }
+}
+
 // Download + cache the Wahapedia data onto the loading screen, then return the
 // built DB (or null, having shown an error). Shares the preview loading area so
 // it flows straight into the engine-loading spinner.
 async function autoLoadData() {
   showLoading('Loading datasheet data…');
   try {
-    await syncWahapedia({
+    await storeFor('w40k').sync({
       onProgress: (done, total) => showLoading(`Loading datasheet data… (${done}/${total})`),
     });
-    invalidateDB();
+    invalidateDB('w40k');
     const db = await getDB();
     if (!db) { previewMessage('Datasheet data could not be loaded.', true); return null; }
     return db;
